@@ -1,4 +1,22 @@
-/* Offline log: keeps entries in this browser and makes a file for the main app to bring in. */
+/**
+ * MIGRAINE LOG - offline log, storage
+ * File:     offline.js
+ * Version:  2.0
+ * Released: 23 December 2026
+ *
+ * Keeps entries in this browser and makes the file for the main app to bring in.
+ *
+ * VERSION HISTORY (newest first)
+ * 2.0  23 Dec 2026
+ *      - Saves entries in the browser's local storage.
+ *      - Reads medicine lists and recent counts from the main app's setup link.
+ *      - Puts a dated backup file in Downloads after every save, undo or delete.
+ * 1.x  Before Dec 2026
+ *      - Google Form and spreadsheet only. No code files.
+ *
+ * Numbering: 2.1, 2.2 for fixes and small additions; 3.0 for a major change.
+ * All files in the main app and the offline log share one version number.
+ */
 window.OFFLINE = (() => {
   const KEY = 'migraine-offline', H = 36e5, p2 = n => String(n).padStart(2, '0');
   const ymd = ms => { const d = new Date(ms); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
