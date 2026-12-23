@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Migraine log offline</title>
+<meta name="robots" content="noindex">
+<link rel="manifest" href="app.webmanifest">
+<link rel="icon" href="icon.png">
+<meta name="theme-color" content="#0e1311">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{color-scheme:dark;--bg:#0e1311;--panel:#18201c;--raise:#222c27;--line:#36433c;--ink:#cfd8cf;--soft:#98a69c;--on:#86b096;--onink:#0c1a12;--warn:#d9a077;--hot:#a9554a}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,Roboto,sans-serif;overflow-x:clip}
+main{max-width:560px;margin:auto;padding:14px 16px 120px}
+h1{font-size:26px;line-height:1.2;margin:6px 0 14px;font-weight:650}
+h2{font-size:17px;margin:26px 0 10px;font-weight:600}
+p{margin:0 0 10px}.soft{color:var(--soft);font-size:15px}
+button,input,textarea,select{font:inherit;color:inherit}
+button{min-height:50px;border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:10px 14px;cursor:pointer}
+button:focus-visible,input:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--on);outline-offset:2px}
+input,textarea{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:50px}
+[aria-pressed=true]{background:var(--on);color:var(--onink);border-color:var(--on);font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{padding:8px 14px}
+.card{background:var(--panel);border-radius:14px;padding:14px 16px;margin:0 0 12px}
+.alert{border:1px solid var(--warn)}.alert strong{color:var(--warn)}
+.big{display:grid;gap:10px}.big button{min-height:76px;text-align:left;font-size:20px;font-weight:600;padding:12px 18px}.big span{display:block;font-size:15px;font-weight:400;color:var(--soft)}
+.big .main{background:var(--raise);min-height:104px;font-size:24px}
+.pain{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}.pain button{min-height:56px;font-size:20px;padding:0}.pain [data-v="0"]{grid-column:span 2}
+.foot{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
+.foot div{max-width:560px;margin:auto;display:flex;gap:10px}.foot button{flex:1;font-weight:600;min-height:56px}.foot .go{background:var(--on);color:var(--onink);border-color:var(--on)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px}.step{display:flex;align-items:center;gap:6px}.step button{width:50px;padding:0;font-size:22px}.step b{min-width:46px;text-align:center}
+.med{padding:8px 0;border-bottom:1px solid var(--line)}.med>button{flex:1;text-align:left}
+.heads{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center}.heads svg{width:100%;height:auto;display:block;touch-action:manipulation}
+.z{fill:var(--raise);stroke:var(--line);stroke-width:1.5;cursor:pointer}.z[aria-pressed=true]{fill:var(--hot);stroke:#e0b3a8}.deco{fill:none;stroke:var(--soft);stroke-width:2;pointer-events:none}.pupil{fill:var(--soft);pointer-events:none}
+.list{display:grid;gap:8px;margin:10px 0}.list button{text-align:left;display:flex;gap:12px;align-items:center;width:100%}.list i{flex:none;width:24px;height:24px;border:2px solid var(--soft);border-radius:6px;font-style:normal;line-height:20px;text-align:center}.list [aria-pressed=true]{background:var(--raise);color:var(--ink);border-color:var(--on)}.list [aria-pressed=true] i{background:var(--on);border-color:var(--on);color:var(--onink)}.list em{flex:none;margin-left:auto;font-style:normal;font-size:14px;color:var(--soft)}
+.btn{display:block;text-align:center;text-decoration:none;font-weight:600;padding:14px;border-radius:12px;background:var(--on);color:var(--onink)}
+.row [data-del]{flex:none;width:auto;margin-left:auto}
+.wide{width:100%;font-weight:600}.go{background:var(--on);color:var(--onink);border-color:var(--on)}
+.back{border:0;background:none;padding:8px 12px 8px 0;color:var(--soft)}
+a{color:var(--on)}.counts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 12px}.counts div{background:var(--panel);border-radius:14px;padding:10px 14px;font-size:15px;color:var(--soft)}.counts b{display:block;font-size:28px;line-height:1.15;color:var(--ink)}
+#demo{background:var(--raise);padding:8px 16px;font-size:14px;text-align:center}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="demo" hidden>Practice version. Nothing you enter is saved.</div>
+<main id="app" aria-live="polite"><h1>Migraine log</h1><p class="soft">Loading…</p></main>
+<div class="foot" id="foot" hidden><div></div></div>
+<script src="offline.js"></script>
+<script>
+{
+const live = !!(window.google && google.script && google.script.run);
+const offline = window.OFFLINE || null; // set only in the separate offline copy
+const app = document.getElementById('app'), foot = document.getElementById('foot');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const p2 = n => String(n).padStart(2, '0');
+const local = d => `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
+const clock = ms => new Date(ms).toLocaleTimeString('en-NZ', {hour:'numeric', minute:'2-digit'});
+const day = () => local(new Date(Date.now() - 4 * 36e5)).slice(0, 10); // before 4 am belongs to the day before
+const uid = k => k + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const ago = ms => { const h = (Date.now() - ms) / 36e5; return h < 1 ? Math.max(1, Math.round(h * 60)) + ' min ago' : h < 48 ? Math.round(h) + ' h ago' : Math.round(h / 24) + ' days ago'; };
+
+const QUALITY = ['Throbbing','Sudden sharp stabs','Dull or pressure','Burning'];
+const SYMPTOMS = ['Light sensitivity','Sound sensitivity','Smell sensitivity','Nausea','Vomiting','Worse when moving','Neck pain','Back pain','Tired','Forgetting words','Wavy lines (aura)'];
+const EFFECTS = ['Tired or washed out','Drowsy','Dizzy','Tingling or numbness','Weakness','Heaviness or tightness','Chest or throat symptoms','Flushing, hot or cold','Nausea','Breathless','Other'];
+const EVENTS = ['Numbness or tingling','Weakness','Trouble finding words','Vision change','Chest pain or tightness','Racing or odd heartbeat','Breathless','Dizzy','Reflux or stomach','Anxiety','Cold or flu','Other'];
+const PLACES = ['Around the ear','Cheek','Mouth or lips','Arm','Hand','Leg','Foot','Somewhere else'];
+const TRIGGERS = ['Stress','Bright light or sunstrike','Loud places','Strong smells','Alcohol','More caffeine than usual','Less caffeine than usual','Late or missed meal','Not enough water','Lots of screen time','Hard exercise','Unwell'];
+const URGENT = /chest|weakness|breathless|words/i;
+
+const demo = {};
+const call = (fn, ...a) => live
+  ? new Promise((ok, no) => google.script.run.withSuccessHandler(ok).withFailureHandler(no)[fn](...a))
+  : offline ? new Promise((ok, no) => { try { ok(offline.call(fn, ...a)); } catch (e) { no(e); } })
+  : new Promise(ok => setTimeout(() => ok(demo[fn] ? demo[fn](...a) : 'ok'), 150));
+
+let S = null, F = {}, view = 'home', done = null;
+const has = (k, v) => (F[k] || []).includes(v);
+const chips = (k, list, one) => `<div class="chips">${list.map(v => `<button type="button" data-${one ? 'one' : 'many'}="${k}" data-v="${esc(v)}" aria-pressed="${one ? F[k] === v : has(k, v)}">${esc(v)}</button>`).join('')}</div>`;
+const pain = k => `<div class="pain">${[0,1,2,3,4,5,6,7,8,9,10].map(n => `<button type="button" data-one="${k}" data-v="${n}" aria-pressed="${F[k] === n}">${n}</button>`).join('')}</div>`;
+const when = (label = 'When') => `<h2>${label}</h2>${chips('ago', ['Now','30 min ago','1 hour ago','Pick a time'], 1)}${F.ago === 'Pick a time' ? `<p style="margin-top:8px"><input type="datetime-local" data-in="at" aria-label="Date and time" value="${F.at}" max="${local(new Date())}"></p>` : ''}`;
+const whenMs = () => F.ago === 'Pick a time' ? new Date(F.at).getTime() : Date.now() - ({'30 min ago':30,'1 hour ago':60}[F.ago] || 0) * 6e4;
+const notes = `<h2>Notes</h2><textarea data-in="notes" rows="2" aria-label="Notes" placeholder="Optional"></textarea>`;
+const head = t => `<button class="back" data-go="home">‹ Home</button><h1>${t}</h1>`;
+const safety = `<div class="card alert"><strong>Get help if this is new, severe or not settling.</strong><p>Call <a href="tel:111" target="_top">111</a> for chest pain that is severe, spreading or lasts more than a few minutes, or for sudden weakness, facial droop, trouble speaking or trouble breathing.</p><p style="margin:0">Otherwise contact your doctor, or Healthline on <a href="tel:0800611116" target="_top">0800 611 116</a>, before taking another triptan.</p>${offline ? '<p style="margin:10px 0 0"><strong>No signal?</strong> Tell someone nearby straight away. For an emergency, use a locator beacon or satellite messaging if you have one.</p>' : ''}</div>`;
+const retry = offline ? 'Your phone may be out of storage. Your answers are still here.' : 'Check your connection and tap Save again. Your answers are still here.';
+
+/* Head map. Both views are drawn like a mirror, so your right is always on the right. */
+const FRONT = [['Left forehead','M50 62 Q58 30 98 26 L98 72 L48 78Z'],['Right forehead','M102 26 Q142 30 150 62 L152 78 L102 72Z'],['Left temple','M46 66 L46 108 L34 106 Q32 82 46 66Z'],['Right temple','M154 66 Q168 82 166 106 L154 108Z'],['Behind left eye','M50 82 L96 77 L94 110 L52 110Z'],['Behind right eye','M104 77 L150 82 L148 110 L106 110Z'],['Left cheek or jaw','M50 114 L90 114 L86 150 L90 186 Q62 176 52 142Z'],['Right cheek or jaw','M110 114 L150 114 L148 142 Q138 176 110 186 L114 150Z'],['Nose or sinuses','M97 78 L103 78 L112 146 L88 146Z']];
+const BACK = [['Top of head','M52 58 Q66 24 100 24 Q134 24 148 58Z'],['Back of head, left','M50 62 L98 62 L98 132 L52 128 Q38 92 50 62Z'],['Back of head, right','M102 62 L150 62 Q162 92 148 128 L102 132Z'],['Base of skull','M54 133 L146 133 Q140 154 130 158 L70 158 Q60 154 54 133Z'],['Left side of neck','M70 162 L98 162 L98 204 L62 204Z'],['Right side of neck','M102 162 L130 162 L138 204 L102 204Z']];
+const zones = a => a.map(z => `<path class="z" role="button" tabindex="0" data-zone="${z[0]}" aria-label="${z[0]}" aria-pressed="${has('areas', z[0])}" d="${z[1]}"/>`).join('');
+const map = () => `<div class="heads"><div><svg viewBox="26 16 148 196">${zones(FRONT)}<path class="deco" d="M58 96 Q73 84 88 96 Q73 106 58 96Z M112 96 Q127 84 142 96 Q127 106 112 96Z M84 166 Q100 174 116 166"/><circle class="pupil" cx="73" cy="95.500" r="4.500"/><circle class="pupil" cx="127" cy="95.500" r="4.500"/></svg><span class="soft">Front</span></div><div><svg viewBox="26 16 148 196">${zones(BACK)}</svg><span class="soft">Back</span></div></div><div class="row soft"><span>Your left</span><span>Your right</span></div><p>${(F.areas || []).length ? esc(F.areas.join(', ')) : '<span class="soft">Tap where it hurts.</span>'}</p>`;
+
+/* Evening medicines: a tick list at the top of the daily check-in, saved with its own button */
+const label = m => m.name + (m.dose ? ' ' + m.dose : '');
+function ticks() {
+  const b = S.eveningTaken || S.eveningBefore, inList = (t, m) => String(t || '').split(', ').some(x => x === label(m) || x === m.name || x.startsWith(m.name + ' '));
+  return S.evening.filter(m => b && inList(b.taken, m) ? true : b && inList(b.skipped, m) ? false : m.regular && (!b || !S.eveningTaken)).map(label);
+}
+const tickList = edit => `<div class="list">${S.evening.map(m => edit ? `<div class="row"><span>${esc(label(m))}</span><button type="button" style="width:auto" data-drop="${esc(m.name)}" aria-label="Remove ${esc(m.name)}">Remove</button></div>`
+  : `<button type="button" data-many="taken" data-v="${esc(label(m))}" aria-pressed="${has('taken', label(m))}"><i>${has('taken', label(m)) ? '✓' : ''}</i>${esc(label(m))}${m.regular ? '' : '<em>sometimes</em>'}</button>`).join('')}</div>`;
+const addForm = () => F.adding ? `<div class="card" style="border:1px solid var(--line);margin-top:12px"><p><input data-in="newName" aria-label="Name" placeholder="Name, such as Vitamin D" maxlength="60"></p><p><input data-in="newDose" aria-label="Dose" placeholder="Dose, such as 1000 IU" maxlength="40"></p>${chips('newReg', ['Most evenings','Only sometimes'], 1)}<p></p><div class="row"><button type="button" class="go" data-add="1">Add to list</button><button type="button" data-one="adding" data-v="">Cancel</button></div></div>` : `<button type="button" class="back" data-one="adding" data-v="yes">+ Add an item</button>`;
+const tickNote = () => S.eveningTaken ? '' : `<p class="soft" style="margin:0">${S.eveningBefore ? 'Ticked to match last time. ' : ''}Tick only what you've taken.</p>`;
+const medsCard = () => { const e = S.eveningTaken; return `<div class="card"><h2 style="margin:0 0 4px">Evening medicines</h2>${e && !F.redo
+  ? `<p style="margin:0"><strong>Logged, taken at ${clock(e.at)}</strong></p><p style="margin:4px 0 0">${esc(e.taken)}</p>${e.skipped ? `<p class="soft" style="margin:4px 0 0">Not taken: ${esc(e.skipped)}</p>` : ''}<button type="button" class="back" data-one="redo" data-v="yes">Change</button>`
+  : F.edit === 'yes' ? `${tickList(true)}<p class="soft">Removing an item keeps your past records of it.</p><button type="button" data-one="edit" data-v="">Done</button>`
+  : `${tickNote()}${tickList()}${addForm()} <button type="button" class="back" data-one="edit" data-v="yes">Remove an item</button>${when('Taken')}<p></p><button type="button" class="go wide" data-meds="1">${(F.taken || []).length ? 'Save medicines as taken' : 'Save: none taken'}</button>
+    <p class="soft" style="margin:8px 0 0">Not sure if you took them? Don't take them again to be safe. Ask a pharmacist.</p>`}</div>`; };
+
+const views = {
+  home() {
+    const e = S.eveningTaken, c = S.checks[0], late = new Date().getHours() >= 18 || new Date().getHours() < 4;
+    return `<h1>${done ? esc(done.text) : 'How are you?'}</h1>
+    ${done && done.id ? `<p><button data-undo="1">Undo</button></p>` : ''}
+    ${!c ? '' : Date.now() - c.time > 105 * 6e4 ? `<div class="card alert"><strong>Did it work?</strong><p>${esc(c.names.join(' and '))}, ${clock(c.time)}</p><button data-check="${esc(c.group)}">Answer now</button></div>` : `<p class="soft">Two-hour check due at ${clock(c.time + 72e5)}.</p>`}
+    <div class="big"><button class="main" data-go="headache">Headache now<span>Pain, place and symptoms</span></button>
+    <button data-go="medicine">Took medicine<span>${S.lastTriptan ? 'Last triptan ' + ago(S.lastTriptan) : 'Pain relief and triptans'}</span></button>
+    <button data-go="checkin">Daily check-in<span>Evening medicines: ${e ? 'taken at ' + clock(e.at) : 'not logged yet'}</span><span>Check-in: ${S.checkedIn ? 'done today' : late ? 'ready when you are' : 'best in the evening'}</span></button></div>
+    <div class="counts" style="margin-top:12px"><div><b>${S.medicineDays}</b>medicine days this month</div><div><b>${S.triptanDays}</b>triptan days this month</div></div>
+    <div class="big">    <button data-go="health">Something else<span>Numbness, heart, stomach, illness</span></button>
+    ${offline ? `<button data-go="entries">Entries on this phone<span>${S.waiting} saved${S.waiting ? '. Make a file to bring them in' : ''}</span></button>` : live ? '<button data-go="transfer">Going offline<span>Set up the offline log, or bring its file in</span></button>' : ''}</div>
+    ${offline ? `<p class="soft" style="margin-top:12px">${S.setupAt ? 'Your lists and counts came from the main app on ' + new Date(S.setupAt).toLocaleString('en-NZ', {day:'numeric', month:'short', hour:'numeric', minute:'2-digit'}) + '. Anything logged there since isn\'t shown here.' : 'Not set up yet. In the main app, tap Going offline, then Open the offline log.'}</p><p class="soft" id="ready"></p>` : ''}`;
+  },
+  headache: () => `${head('Headache now')}<h2 style="margin-top:0">Pain, 0 to 10</h2>${pain('pain')}<p class="soft" style="margin-top:8px">5 = functioning but painful. 10 = confined to bed.</p>
+    <h2>Where</h2>${map()}<h2>What it feels like</h2>${chips('quality', QUALITY)}
+    <h2>Symptoms</h2>${S.last && S.last.symptoms ? '<p class="soft">Filled in from last time. Change anything that differs.</p>' : ''}${chips('symptoms', SYMPTOMS)}
+    ${has('symptoms', 'Forgetting words') ? safety : ''}
+    ${when()}<h2>Did it start earlier?</h2>${chips('began', ['No','I woke with it','Yes, pick a time'], 1)}${F.began && F.began !== 'No' ? `<p style="margin-top:8px"><input type="datetime-local" data-in="started" aria-label="When it started" value="${F.started}" max="${local(new Date())}"></p>` : ''}${notes}`,
+  medicine() {
+    const tri = S.medicines.some(m => m.type === 'Triptan' && F.meds[m.name]);
+    return `${head('Took medicine')}${S.medicines.map(m => { const n = F.meds[m.name]; return `<div class="med row"><button type="button" data-med="${esc(m.name)}" aria-pressed="${!!n}">${esc(m.name)}<br><span style="font-size:14px;font-weight:400">${esc(m.strength)}</span></button>${n ? `<div class="step"><button type="button" data-num="${esc(m.name)}" data-d="-1" aria-label="Fewer">−</button><b>${n}</b><button type="button" data-num="${esc(m.name)}" data-d="1" aria-label="More">+</button></div>` : ''}</div>`; }).join('')}
+    ${tri ? `<div class="card alert" style="margin-top:14px"><strong>Before a triptan</strong><p>${S.lastTriptan ? `Last one: ${ago(S.lastTriptan)}. In the last 24 hours: ${S.triptans24} dose${S.triptans24 === 1 ? '' : 's'}.` : 'None recorded recently.'}</p>${S.triptanNote ? `<p>${esc(S.triptanNote)}</p>` : ''}<p style="margin:0">Don't mix different triptans within 24 hours without advice. These are your records, not a check that a dose is safe.</p></div>` : ''}
+    <h2>Taken for</h2>${chips('reason', ['Headache','Something else'], 1)}${when('Taken')}${notes}`;
+  },
+  check() {
+    const c = S.checks.find(x => x.group === F.group);
+    return `${head('Did it work?')}${c ? `<p class="soft">${esc(c.names.join(' and '))}, taken ${clock(c.time)}</p>` : ''}
+    ${chips('relief', ['Pain-free','Some relief','No change','Worse'], 1)}<h2>Pain now, 0 to 10</h2>${pain('pain')}
+    <h2>Any side effects?</h2>${chips('effects', EFFECTS)}<p class="soft" style="margin-top:8px">Leave blank for none.</p>${(F.effects || []).some(v => URGENT.test(v)) ? safety : ''}${notes}`;
+  },
+  checkin: () => `${head('Daily check-in')}${medsCard()}<h2>Headache today?</h2>${chips('headache', ['No','Yes, it stopped','Yes, still going'], 1)}
+    ${F.headache === 'No' && S.headacheToday ? '<p class="soft" style="margin-top:8px">You logged a headache earlier today. Did you mean "Yes, it stopped"?</p>' : ''}
+    ${F.headache === 'Yes, it stopped' ? `<h2>When did it stop?</h2><input type="datetime-local" data-in="stopped" aria-label="When it stopped" value="${F.stopped}" max="${local(new Date())}">` : ''}
+    <h2>Effect on your day</h2>${chips('effect', ['Normal','About half capacity','Missed work or plans'], 1)}
+    <h2>Last night's sleep</h2><div class="row"><span>Hours slept</span><div class="step"><button type="button" data-sleep="-0.5" aria-label="Less">−</button><b>${F.sleep === '' ? '?' : F.sleep}</b><button type="button" data-sleep="0.5" aria-label="More">+</button></div></div><p></p>${chips('quality', ['Good','Fair','Poor'], 1)}
+    <h2>Any of these today?</h2><p class="soft">Tick them on good days too. That's what makes them testable.</p>${chips('triggers', TRIGGERS)}${notes}`,
+  transfer: () => `${head('Going offline')}<h2 style="margin-top:0">Before you go</h2>
+    ${!S.offlineUrl ? '<p>Add your offline page\'s address to <strong>Offline page link</strong> in the sheet\'s App settings tab, then reopen this page.</p>' : F.setup ? `<p>This opens the offline log and copies across your medicine lists, this month's counts and your last triptan.</p><p><a class="btn" target="_blank" rel="noopener" href="${esc(S.offlineUrl + '#setup=' + F.setup)}">Open the offline log</a></p><p class="soft">Do this just before you leave, so the counts are current.</p>` : '<p class="soft">Getting your lists…</p>'}
+    <h2>When you're back</h2><p>Choose the file you made in the offline log.</p><p><input type="file" id="file" accept=".json,.txt,application/json,text/plain" aria-label="Offline log file"></p>
+    <p class="soft">Or paste its text here:</p><textarea data-in="paste" rows="3" aria-label="Offline log text"></textarea><p style="margin-top:8px"><button type="button" data-import="1">Bring in pasted text</button></p><div id="progress" role="status"></div>`,
+  entries: () => `${head('Entries on this phone')}<p>${S.waiting ? S.waiting + ' saved. They stay here until you clear them.' : 'Nothing saved yet.'}</p>
+    ${S.waiting ? `<p><button type="button" class="go wide" data-file="1">Make a file to bring in</button></p><p><button type="button" class="wide" data-copy="1">Copy as text instead</button></p><p class="soft">Back online, open the main app, tap Going offline and choose the file.</p>` : ''}
+    <p><button type="button" class="wide" data-auto="1">Automatic backup: ${S.auto ? 'On' : 'Off'}</button></p><p class="soft">${S.auto ? 'Each save also puts a dated file in Downloads. If Firefox asks, tap Download. The newest file has everything on this screen.' : 'Entries are only in this browser. Tap to also save a dated file to Downloads each time.'}</p>
+    ${F.text ? `<textarea rows="4" readonly aria-label="Your entries as text">${esc(F.text)}</textarea>` : ''}
+    ${S.entries.map(e => `<div class="med row"><div>${esc(e.text)}<br><span class="soft">${esc(e.when)}</span></div><button type="button" data-del="${e.n}">${F.del === String(e.n) ? 'Tap to confirm' : 'Delete'}</button></div>`).join('')}
+    ${S.waiting ? `<h2>After you've brought them in</h2><button type="button" data-clear="1">${F.clear ? 'Tap again to delete all ' + S.waiting : 'Clear this phone\'s entries'}</button><p class="soft" style="margin-top:8px">Check they're in the sheet first. Clearing can't be undone.</p>` : ''}`,
+  health: () => `${head('Something else')}<h2 style="margin-top:0">What happened?</h2>${chips('what', EVENTS)}${has('what', 'Numbness or tingling') ? `<h2>Where is the numbness or tingling?</h2><p class="soft">Tap all that apply.</p>${chips('places', PLACES)}<p></p>` : ''}${(F.what || []).some(v => URGENT.test(v)) ? safety : ''}
+    <h2>Side</h2>${chips('side', ['Left','Right','Both','Not one side'], 1)}<h2>How did it come on?</h2>${chips('onset', ['Suddenly','Spread over minutes','Not sure'], 1)}
+    <h2>How long did it last?</h2>${chips('lasted', ['Under 5 min','5 to 60 min','Over an hour','Still going'], 1)}<h2>With a headache?</h2>${chips('withHeadache', ['Before','During','After','No headache'], 1)}${when()}${notes}`
+};
+const go = {headache:[['Save','save'],['Save, add medicine','saveMed']], medicine:[['Save','save']], check:[['Save','save']], checkin:[['Save check-in','save']], health:[['Save','save']]};
+
+function draw(keep) {
+  const y = scrollY;
+  app.innerHTML = views[view]();
+  app.querySelectorAll('[data-in]').forEach(i => i.value = F[i.dataset.in] || '');
+  foot.hidden = !go[view];
+  if (go[view]) foot.firstElementChild.innerHTML = go[view].map(([t, k], i) => `<button class="${i ? '' : 'go'}" data-save="${k}">${t}</button>`).join('');
+  scrollTo(0, keep ? y : 0);
+}
+function open_(v, extra) {
+  const now = local(new Date()), split = s => String(s || '').split(', ').filter(Boolean);
+  view = v; if (v !== 'home') done = null;
+  if (v === 'transfer' && S.offlineUrl) call('getSetup').then(j => { if (view === v) { F.setup = pack(j); draw(true); } }).catch(() => say('Couldn\'t get your lists. Check your connection and try again.'));
+  F = Object.assign({ago:'Now', at:now, started:now, stopped:now, notes:''}, {
+    headache:{areas:[], quality:[], symptoms:split(S.last && S.last.symptoms).filter(x => SYMPTOMS.includes(x)), began:'No'},
+    medicine:{meds:{}, reason:'Headache'}, check:{effects:[], group:(S.checks[0] || {}).group},
+    checkin:{triggers:[], sleep:'', headache:'', effect:'', quality:'', taken:ticks()}, health:{what:[]}
+  }[v], extra);
+  draw();
+}
+async function refresh() { S = JSON.parse(await call('getState')); }
+function say(t) { app.querySelectorAll('.msg').forEach(n => n.remove()); const d = document.createElement('div'); d.className = 'card alert msg'; d.setAttribute('role', 'alert'); d.textContent = t; app.prepend(d); scrollTo(0, 0); }
+const pack = t => btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+/* Sends each offline entry to the sheet. The sheet skips any it already has, so a repeat is safe. */
+async function bringIn(text) {
+  if (busy) return;
+  let list; try { const f = JSON.parse(text); if (f.app !== 'migraine-offline' || !Array.isArray(f.entries)) throw 0; list = f.entries; } catch (e) { return say('That isn\'t a file from the offline log. Nothing was brought in.'); }
+  list = list.slice().sort((a, b) => (a.arg.time || a.at) - (b.arg.time || b.at));
+  busy = true; let added = 0, kept = 0, i = 0; const show = t => { const p = document.getElementById('progress'); if (p) p.innerHTML = `<div class="card alert" style="margin-top:12px">${esc(t)}</div>`; };
+  try {
+    for (; i < list.length; i++) { show(`Bringing in ${i + 1} of ${list.length}. Keep this page open.`); (await call('importEntry', JSON.stringify(list[i]))) === 'added' ? added++ : kept++; }
+    show(`Finished. ${added} brought in${kept ? `, ${kept} skipped because the sheet already had them` : ''}. Check the sheet, then clear the entries in the offline log.`);
+  } catch (e) { show(`Stopped after ${i} of ${list.length}. Check your connection and choose the same file again. Nothing will be added twice.`); }
+  busy = false; refresh().catch(() => {});
+}
+const join = a => (a || []).join(', ');
+
+const eveningData = (time, text) => ({date:day(), time, taken:join(S.evening.map(label).filter(x => has('taken', x))) || 'None', skipped:join(S.evening.filter(m => m.regular && !has('taken', label(m))).map(label)), notes:text});
+const build = {
+  headache() { if (F.pain == null) return 'Choose a pain score first.'; const id = F.id || (F.id = uid('h')); return ['saveHeadache', {id, time:whenMs(), pain:F.pain, areas:join(F.areas), quality:join(F.quality), symptoms:join(F.symptoms), started:F.began === 'No' ? null : new Date(F.started).getTime(), notes:F.notes}, 'Headache saved', 'headache', id]; },
+  medicine() { const items = S.medicines.filter(m => F.meds[m.name]).map(m => ({...m, number:F.meds[m.name]})); if (!items.length) return 'Tap what you took first.'; const g = F.id || (F.id = uid('d')); return ['saveDoses', {group:g, time:whenMs(), items, reason:F.reason, notes:F.notes}, F.reason === 'Headache' ? (offline ? 'Medicine saved. Set a phone alarm for the 2-hour check.' : 'Medicine saved. I\'ll check in 2 hours after the dose.') : 'Medicine saved', 'doses', g]; },
+  check() { if (!F.group) return 'There is no dose waiting for an answer.'; if (!F.relief) return 'Choose how well it worked.'; if (F.pain == null) { if (F.relief === 'Pain-free') F.pain = 0; else return 'Choose a pain score.'; } return ['saveCheck', {group:F.group, time:Date.now(), relief:F.relief, pain:F.pain, sideEffects:join(F.effects) || 'None', notes:F.notes}, 'Thanks, saved']; },
+  checkin() { if (!F.headache) return 'Answer "Headache today?" first.'; return ['saveCheckin', {date:day(), headache:F.headache, stopped:F.headache === 'Yes, it stopped' ? new Date(F.stopped).getTime() : null, effect:F.effect, sleep:F.sleep, quality:F.quality, triggers:join(F.triggers) || 'None', notes:F.notes}, S.eveningTaken ? 'Check-in saved' : 'Check-in saved. Evening medicines not logged yet.']; },
+  health() { if (!F.what.length && !F.notes) return 'Choose what happened, or write a note.'; const id = F.id || (F.id = uid('e')); return ['saveHealth', {id, time:whenMs(), what:join(F.what), places:has('what', 'Numbness or tingling') ? join(F.places) : '', side:F.side || '', onset:F.onset || '', lasted:F.lasted || '', withHeadache:F.withHeadache || '', notes:F.notes}, 'Saved', 'health', id]; }
+};
+let busy = false;
+async function save(next, kind = view) {
+  if (busy) return;
+  const b = build[kind](); if (typeof b === 'string') return say(b);
+  const t = b[1].time; if (t !== undefined && (!Number.isFinite(t) || t > Date.now() + 6e4)) return say('Check the date and time. It can\'t be in the future.');
+  const btns = foot.querySelectorAll('button'); busy = true; btns.forEach(x => x.disabled = true); if (btns[0]) btns[0].textContent = 'Saving…';
+  try {
+    await call(b[0], b[1]);
+    if (kind === 'headache') weather(b[4]);
+    const relief = F.relief, pain0 = F.pain;
+    try { await refresh(); } catch (e) {}
+    busy = false; done = {text:b[2], kind:b[3], id:b[4]}; if (offline) offline.keep();
+    if (next === 'medicine') open_('medicine');
+    else if (kind === 'check' && /No change|Worse/.test(relief)) { open_('headache', {pain:pain0}); say('Saved. Log how it feels now, or go Home to skip.'); }
+    else goHome();
+  } catch (e) { busy = false; draw(true); say('Not saved. ' + retry); }
+}
+function weather(id) {
+  if (!live && !offline) return;
+  const send = (a, o) => call('addWeather', id, a, o).catch(() => {});
+  if (!navigator.geolocation) return send(null, null);
+  navigator.geolocation.getCurrentPosition(p => send(Math.round(p.coords.latitude * 10) / 10, Math.round(p.coords.longitude * 10) / 10), () => send(null, null), offline ? {timeout:60000, maximumAge:36e5, enableHighAccuracy:true} : {timeout:8000, maximumAge:36e5});
+}
+function goHome() { view = 'home'; F = {}; draw(); if (offline) offline.check(); }
+/* Changing the list keeps the answers already on the screen */
+async function changeList(fn, arg, text) {
+  if (busy) return; busy = true;
+  try { await call(fn, arg); await refresh(); busy = false; if (fn === 'addEvening') { F.taken = [...(F.taken || []), label(arg)]; Object.assign(F, {adding:'', newName:'', newDose:''}); } draw(true); }
+  catch (e) { busy = false; say(text); }
+}
+/* Saves the medicines straight away and leaves the rest of the check-in as it was */
+async function saveMeds(btn) {
+  if (busy) return;
+  const t = whenMs(); if (!Number.isFinite(t) || t > Date.now() + 6e4) return say('Check the time taken. It can\'t be in the future.');
+  busy = true; btn.disabled = true; btn.textContent = 'Saving…';
+  try { await call('saveEvening', eveningData(t, '')); await refresh(); busy = false; F.redo = ''; draw(true); }
+  catch (e) { busy = false; draw(true); say('Medicines not saved. ' + retry); }
+}
+async function undo() {
+  const d = done; done = null;
+  try { await call('undo', d.kind, d.id); await refresh(); done = {text:'Undone'}; } catch (e) { done = d; goHome(); return say('That didn\'t work. Check your connection and try again.'); }
+  goHome();
+}
+function tap(e) {
+  const b = e.target.closest('button,[data-zone]'); if (!b || b.disabled) return; const d = b.dataset;
+  const flip = (k, v) => { F[k] = has(k, v) ? F[k].filter(x => x !== v) : [...(F[k] || []), v]; draw(true); };
+  if (d.go) return d.go === 'home' ? (done = null, goHome()) : open_(d.go);
+  if (d.check) return open_('check', {group:d.check});
+  if (d.save) return save(d.save === 'saveMed' ? 'medicine' : '');
+  if (d.undo) return undo();
+  if (d.meds) return saveMeds(b);
+  if (d.add) {
+    const name = String(F.newName || '').replace(/[,\s]+/g, ' ').trim(), dose = String(F.newDose || '').replace(/[,\s]+/g, ' ').trim();
+    if (!name) return say('Type a name for the new item.');
+    if (S.evening.some(m => m.name.toLowerCase() === name.toLowerCase())) return say(name + ' is already on the list. To change its dose, remove it and add it again.');
+    return changeList('addEvening', {name, dose, regular:F.newReg !== 'Only sometimes'}, 'Not added. Check your connection and try again.');
+  }
+  if (d.drop) return changeList('removeEvening', d.drop, 'Not removed. Check your connection and try again.');
+  if (d.zone) return flip('areas', d.zone);
+  if (d.many) return flip(d.many, d.v);
+  if (d.one) { F[d.one] = d.one === 'pain' ? Number(d.v) : d.v; if (d.one === 'adding') F.newReg = 'Most evenings'; if (d.one === 'redo') { F.taken = ticks(); F.ago = 'Pick a time'; F.at = local(new Date(S.eveningTaken.at)); } return draw(true); }
+  if (d.med) { const m = S.medicines.find(x => x.name === d.med); F.meds[d.med] ? delete F.meds[d.med] : F.meds[d.med] = m.number; return draw(true); }
+  if (d.num) { F.meds[d.num] = Math.max(1, Math.min(8, F.meds[d.num] + Number(d.d))); return draw(true); }
+  if (d.import) return bringIn(F.paste || '');
+  if (d.file) return offline.save();
+  if (d.auto) return call('auto').then(refresh).then(() => draw(true));
+  if (d.copy) { F.text = offline.text(); draw(true); const t = app.querySelector('textarea[readonly]'); t.select(); return navigator.clipboard ? navigator.clipboard.writeText(F.text).then(() => say('Copied. Paste it into a note or email as well, to be safe.')).catch(() => say('Select the text below and copy it.')) : say('Select the text below and copy it.'); }
+  if (d.del) { if (F.del !== d.del) { F.del = d.del; return draw(true); } F.del = ''; return call('remove', Number(d.del)).then(refresh).then(() => draw(true)); }
+  if (d.clear) { if (!F.clear) { F.clear = 1; return draw(true); } F = {}; return call('clear').then(refresh).then(() => draw()); }
+  if (d.sleep) { F.sleep = F.sleep === '' ? 7 : Math.max(0, Math.min(16, F.sleep + Number(d.sleep))); return draw(true); }
+}
+document.addEventListener('click', tap);
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.zone) { e.preventDefault(); tap(e); } });
+document.addEventListener('change', e => { if (e.target.id === 'file' && e.target.files[0]) { const f = e.target.files[0]; f.text().then(bringIn).catch(() => say('That file couldn\'t be read.')); e.target.value = ''; } });
+document.addEventListener('input', e => { if (e.target.dataset.in) F[e.target.dataset.in] = e.target.value; });
+
+async function start(q, kept) {
+  const bar = document.getElementById('demo'); bar.hidden = live; if (offline) bar.textContent = 'Offline log. Saved on this phone only.';
+  try { await refresh(); } catch (e) { app.innerHTML = '<h1>Can\'t reach your sheet</h1><p>Check your connection, then reload this page.</p>'; return; }
+  if (kept && views[kept.view]) { view = kept.view; F = kept.F; return draw(); }
+  if (q.page === 'check') return S.checks.some(c => c.group === q.group) || (!q.group && S.checks.length) ? open_('check', q.group ? {group:q.group} : {}) : (done = {text:'That dose is already answered'}, goHome());
+  if (q.page === 'evening') return open_('checkin');
+  goHome();
+}
+if (live) google.script.url.getLocation(l => start(l.parameter || {}));
+else if (offline) { offline.onReady = t => { const p = document.getElementById('ready'); if (p) p.textContent = t; }; start({}).then(() => offline.check()); addEventListener('hashchange', () => { if (offline.readSetup()) refresh().then(goHome); }); }
+else { const hot = window.claude && claude.hot; if (hot && hot.snapshot) hot.snapshot(() => ({view, F})); hot && hot.ready ? hot.ready(k => start({}, k)) : start({}); }
+}
+</script>
+</body>
+</html>

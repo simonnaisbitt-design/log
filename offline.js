@@ -1,0 +1,81 @@
+/* Offline log: keeps entries in this browser and makes a file for the main app to bring in. */
+window.OFFLINE = (() => {
+  const KEY = 'migraine-offline', H = 36e5, p2 = n => String(n).padStart(2, '0');
+  const ymd = ms => { const d = new Date(ms); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
+  const today = () => ymd(Date.now() - 4 * H); // before 4 am belongs to the day before
+  const blank = () => ({next: 1, log: [], setup: {at: null, medicines: [{name: 'Paracetamol', strength: '500 mg', number: 2, type: 'Paracetamol'}, {name: 'Ibuprofen', strength: '200 mg', number: 2, type: 'Anti-inflammatory'}], evening: [], medicineDates: [], triptanDates: [], triptans: [], checks: []}});
+  const load = () => { const t = localStorage.getItem(KEY); return t ? JSON.parse(t) : blank(); };
+  const store = o => localStorage.setItem(KEY, JSON.stringify(o)); // throws if full, so the page can say so
+  const fail = () => { throw new Error('Nothing saved'); };
+  const nice = d => new Date(d + 'T12:00').toLocaleDateString('en-NZ', {weekday: 'short', day: 'numeric', month: 'short'});
+  const NAMES = {saveHeadache: a => `Headache ${a.pain}/10`, saveDoses: a => a.items.map(m => `${m.name} ${m.number} x ${m.strength}`).join(', '), saveCheck: a => `Did it work? ${a.relief}`, saveCheckin: a => `Daily check-in for ${nice(a.date)}`, saveEvening: a => `Evening medicines for ${nice(a.date)}`, saveHealth: a => a.what || 'Note', addEvening: a => `Added to evening list: ${a.name}`, removeEvening: a => `Removed from evening list: ${a.name}`};
+
+  function state() {
+    const o = load(), s = o.setup, of = fn => o.log.filter(e => e.fn === fn).map(e => e.arg), now = Date.now();
+    const doses = of('saveDoses'), checked = of('saveCheck').map(c => c.group), tri = d => d.items.filter(m => m.type === 'Triptan').reduce((n, m) => n + m.number, 0);
+    const triptans = s.triptans.concat(doses.filter(tri).map(d => [d.time, tri(d)])).filter(t => t[0] <= now);
+    const month = today().slice(0, 7), count = (old, list) => new Set(old.concat(list.map(d => ymd(d.time))).filter(d => d.slice(0, 7) === month)).size;
+    const eve = (s.eveningLast ? [s.eveningLast] : []).concat(of('saveEvening').map(e => ({date: e.date, at: e.time, taken: e.taken, skipped: e.skipped}))).sort((a, b) => a.date < b.date ? -1 : 1);
+    const ins = (s.checkinLast ? [s.checkinLast] : []).concat(of('saveCheckin')), heads = of('saveHeadache').sort((a, b) => b.time - a.time);
+    return JSON.stringify({
+      medicines: s.medicines, evening: s.evening, triptanNote: s.triptanNote || '', setupAt: s.at,
+      medicineDays: count(s.medicineDates, doses), triptanDays: count(s.triptanDates, doses.filter(tri)),
+      lastTriptan: triptans.length ? Math.max(...triptans.map(t => t[0])) : null, triptans24: triptans.filter(t => now - t[0] < 24 * H).reduce((n, t) => n + t[1], 0),
+      eveningTaken: eve.filter(e => e.date === today()).pop() || null, eveningBefore: eve.filter(e => e.date < today()).pop() || null,
+      checkedIn: (ins.filter(c => c.date === today()).pop() || {}).headache || '', headacheToday: heads.some(h => h.pain > 0 && ymd(h.time - 4 * H) === today()),
+      last: heads[0] || s.last || null,
+      checks: (s.checks || []).concat(doses.filter(d => d.reason === 'Headache').map(d => ({group: d.group, time: d.time, names: d.items.map(m => m.name)}))).filter(c => !checked.includes(c.group) && now - c.time < 36 * H && now >= c.time).sort((a, b) => b.time - a.time),
+      waiting: o.log.length, auto: o.auto !== false, entries: o.log.slice().sort((a, b) => b.at - a.at).map(e => ({n: e.n, text: NAMES[e.fn](e.arg), when: new Date(e.arg.time || e.at).toLocaleString('en-NZ', {weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'})}))
+    });
+  }
+
+  /* Every save, undo or delete also puts a dated copy of the whole log in Downloads. */
+  function call(fn, a, b, c) {
+    const out = run(fn, a, b, c);
+    if ((NAMES[fn] || fn === 'undo' || fn === 'remove') && load().auto !== false) { try { save(); } catch (e) {} } // the entry is already stored
+    return out;
+  }
+  function run(fn, a, b, c) {
+    if (fn === 'getState') return state();
+    const o = load();
+    if (fn === 'remove') { const gone = o.log.find(e => e.n === a); o.log = o.log.filter(e => e.n !== a && !(gone && gone.fn === 'saveDoses' && e.fn === 'saveCheck' && e.arg.group === gone.arg.group)); store(o); return 'ok'; }
+    if (fn === 'auto') { o.auto = o.auto === false; store(o); return 'ok'; }
+    if (fn === 'clear') { o.log = []; store(o); return 'ok'; }
+    if (fn === 'undo') { o.log = o.log.filter(e => e.arg.id !== b && e.arg.group !== b); store(o); return 'ok'; }
+    if (fn === 'addWeather') { const e = o.log.find(x => x.fn === 'saveHeadache' && x.arg.id === a); if (e && typeof b === 'number') { e.loc = [b, c]; store(o); } return 'ok'; }
+    if (!NAMES[fn]) fail();
+    if (fn === 'addEvening') o.setup.evening.push(a);
+    if (fn === 'removeEvening') { a = {name: a}; o.setup.evening = o.setup.evening.filter(m => m.name !== a.name); }
+    const key = e => e.fn === fn && ((a.id && e.arg.id === a.id) || (a.group && e.arg.group === a.group) || (/saveCheckin|saveEvening/.test(fn) && e.arg.date === a.date));
+    o.log = o.log.filter(e => !key(e));
+    o.log.push({n: o.next++, fn, arg: a, at: Date.now()}); store(o); return 'ok';
+  }
+
+  /* The main app opens this page with #setup=… The part after # stays on the phone. */
+  function readSetup() {
+    const m = /^#setup=([\w-]+)$/.exec(location.hash); if (!m) return false;
+    history.replaceState(null, '', location.pathname);
+    try {
+      const s = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), x => x.charCodeAt(0))));
+      if (!Array.isArray(s.medicines) || !Array.isArray(s.evening)) return false;
+      const o = load(); o.setup = s; store(o); return true;
+    } catch (e) { return false; }
+  }
+
+  const text = () => JSON.stringify({app: 'migraine-offline', version: 1, made: new Date().toISOString(), entries: load().log});
+  const stamp = () => { const d = new Date(); return `${ymd(d)}_${[d.getHours(), d.getMinutes(), d.getSeconds()].map(p2).join('-')}`; };
+  function save() {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text()], {type: 'application/json'}));
+    a.download = `migraine-offline-${stamp()}.json`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4);
+  }
+  const keep = () => { try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {} };
+  const me = {call, save, text, keep, readSetup, onReady() {}, async check() {
+    try {
+      if (!('serviceWorker' in navigator)) return me.onReady('This browser can\'t keep the page for offline use. Try another browser.');
+      await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready;
+      me.onReady(await caches.match('./index.html') ? 'Ready to use offline.' : 'Not ready for offline use yet. Reload this page while you\'re online.');
+    } catch (e) { me.onReady(navigator.onLine ? 'Not ready for offline use. Don\'t use a private tab, and reload this page.' : 'Working offline.'); }
+  }};
+  readSetup();
+  return me;
+})();
