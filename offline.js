@@ -1,12 +1,15 @@
 /**
  * MIGRAINE LOG - offline log, storage
  * File:     offline.js
- * Version:  2.0
- * Released: 23 December 2026
+ * Version:  2.1
+ * Released: 24 December 2026
  *
  * Keeps entries in this browser and makes the file for the main app to bring in.
  *
  * VERSION HISTORY (newest first)
+ * 2.1  24 Dec 2026
+ *      - Keeps the whole of today's check-in, so it can be changed.
+ *      - Remembers the main app's address for the Send button.
  * 2.0  23 Dec 2026
  *      - Saves entries in the browser's local storage.
  *      - Reads medicine lists and recent counts from the main app's setup link.
@@ -40,7 +43,8 @@ window.OFFLINE = (() => {
       medicineDays: count(s.medicineDates, doses), triptanDays: count(s.triptanDates, doses.filter(tri)),
       lastTriptan: triptans.length ? Math.max(...triptans.map(t => t[0])) : null, triptans24: triptans.filter(t => now - t[0] < 24 * H).reduce((n, t) => n + t[1], 0),
       eveningTaken: eve.filter(e => e.date === today()).pop() || null, eveningBefore: eve.filter(e => e.date < today()).pop() || null,
-      checkedIn: (ins.filter(c => c.date === today()).pop() || {}).headache || '', headacheToday: heads.some(h => h.pain > 0 && ymd(h.time - 4 * H) === today()),
+      checkin: ins.filter(c => c.date === today()).pop() || null, day: today(),
+      appUrl: /^https:\/\/script\.google\.com\/[\w./-]+\/exec$/.test(s.app || '') ? s.app : '', headacheToday: heads.some(h => h.pain > 0 && ymd(h.time - 4 * H) === today()),
       last: heads[0] || s.last || null,
       checks: (s.checks || []).concat(doses.filter(d => d.reason === 'Headache').map(d => ({group: d.group, time: d.time, names: d.items.map(m => m.name)}))).filter(c => !checked.includes(c.group) && now - c.time < 36 * H && now >= c.time).sort((a, b) => b.time - a.time),
       waiting: o.log.length, auto: o.auto !== false, entries: o.log.slice().sort((a, b) => b.at - a.at).map(e => ({n: e.n, text: NAMES[e.fn](e.arg), when: new Date(e.arg.time || e.at).toLocaleString('en-NZ', {weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'})}))
