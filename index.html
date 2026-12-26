@@ -2,13 +2,16 @@
 <!--
   MIGRAINE LOG - offline log, page
   File:     index.html
-  Version:  2.2
-  Released: 26 December 2026
+  Version:  2.3
+  Released: 27 December 2026
 
   Works with offline.js, sw.js, app.webmanifest and icon.png.
   Holds no personal entries. Those stay in the browser on the phone.
 
   VERSION HISTORY (newest first)
+  2.3  27 Dec 2026
+       - Start sleep button. When you wake, tap I'm awake, rate the sleep and add notes.
+       - A missed sleep can be added, and the last one changed.
   2.2  26 Dec 2026
        - Recent headaches screen: change a saved headache without touching its medicine or two-hour check.
        - Add or remove medicines, and add your own items to the symptom and check-in lists.
@@ -98,6 +101,7 @@ const EFFECTS = ['Tired or washed out','Drowsy','Dizzy','Tingling or numbness','
 const EVENTS = ['Numbness or tingling','Weakness','Trouble finding words','Vision change','Chest pain or tightness','Racing or odd heartbeat','Breathless','Dizzy','Reflux or stomach','Anxiety','Cold or flu','Other'];
 const PLACES = ['Around the ear','Cheek','Mouth or lips','Arm','Hand','Leg','Foot','Somewhere else'];
 const TRIGGERS = ['Stress','Bright light or sunstrike','Loud places','Strong smells','Alcohol','More caffeine than usual','Less caffeine than usual','Late or missed meal','Not enough water','Lots of screen time','Hard exercise','Unwell'];
+const SLEPT = ['Good','OK','Poor'];
 const URGENT = /chest|weakness|breathless|words/i;
 
 const demo = {};
@@ -158,6 +162,10 @@ const medsLine = () => { const e = S.eveningTaken; return e.taken === 'None' ? '
 const hm = h => { const m = Math.round(h * 60); return `${Math.floor(m / 60)} h ${m % 60} min`; };
 const stamp = t => new Date(t).toLocaleString('en-NZ', {weekday:'short', day:'numeric', month:'short', hour:'numeric', minute:'2-digit'});
 
+/* The boxes show whole minutes. If a time wasn't changed, the exact one is kept. */
+const exact = (text, ms) => ms && text === local(new Date(ms)) ? ms : new Date(text).getTime();
+const sleepLength = () => { const h = (exact(F.to, F.toMs) - exact(F.from, F.fromMs)) / 36e5; return h > 0 ? hm(h) : 'Check the times. Waking has to be after starting.'; };
+
 const progress = () => F.progress ? `<div class="card alert">${esc(F.progress)}</div>` : '';
 
 const sendLink = () => { const t = S.appUrl ? pack(offline.text()) : ''; return !S.appUrl ? '<p class="soft">To get a Send button here, open the main app and tap Going offline, then Open the offline log.</p>' : t.length > 60000 ? '<p class="soft">There\'s too much here to send in one go. Use a file instead.</p>' : `<p><a class="btn" target="_blank" rel="noopener" href="${esc(S.appUrl + '#bring=' + t)}">Send to main app</a></p><p class="soft">Needs a connection. Your main app opens with these ready to bring in.</p>`; };
@@ -168,14 +176,17 @@ const views = {
     return `<h1>${done ? esc(done.text) : 'How are you?'}</h1>
     ${done && done.id ? `<p><button data-undo="1">Undo</button></p>` : ''}
     ${!c ? '' : Date.now() - c.time > 105 * 6e4 ? `<div class="card alert"><strong>Did it work?</strong><p>${esc(c.names.join(' and '))}, ${clock(c.time)}</p><button data-check="${esc(c.group)}">Answer now</button></div>` : `<p class="soft">Two-hour check due at ${clock(c.time + 72e5)}.</p>`}
+    ${S.asleep ? `<div class="card"><strong>Sleep timer is on</strong><p>Started ${stamp(S.asleep.start)}</p><button class="go wide" data-wake="1">I'm awake</button></div>` : ''}
     <div class="big"><button class="main" data-go="headache">Headache now<span>Pain, place and symptoms</span></button>
     <button data-go="medicine">Took medicine<span>${S.lastTriptan ? 'Last triptan ' + ago(S.lastTriptan) : 'Pain relief and triptans'}</span></button>
-    <button data-go="checkin">Daily check-in<span>${e ? medsLine() : 'Evening medicines: not logged yet'}</span><span>Check-in: ${S.checkin ? 'done today' + (e ? '. Tap to change' : '') : late ? 'ready when you are' : 'best in the evening'}</span></button></div>
+    <button data-go="checkin">Daily check-in<span>${e ? medsLine() : 'Evening medicines: not logged yet'}</span><span>Check-in: ${S.checkin ? 'done today' + (e ? '. Tap to change' : '') : late ? 'ready when you are' : 'best in the evening'}</span></button>
+    ${S.asleep ? '' : '<button data-sleep="1">Start sleep<span>Tap when you turn the light out</span></button>'}</div>
     <div class="counts" style="margin-top:12px"><div><b>${S.medicineDays}</b>medicine days this month</div><div><b>${S.triptanDays}</b>triptan days this month</div></div>
-    <div class="big">    <button data-go="health">Something else<span>Numbness, heart, stomach, illness</span></button>
+    <div class="big"><button data-go="health">Something else<span>Numbness, heart, stomach, illness</span></button>
+    ${S.sleep ? `<button data-lastsleep="1">Last sleep: ${hm((S.sleep.end - S.sleep.start) / 36e5)}<span>${S.sleep.quality ? esc(S.sleep.quality) + ', u' : 'U'}p at ${clock(S.sleep.end)}. Tap to change or add a note</span></button>` : ''}
+    <button data-addsleep="1">Add a missed sleep<span>If you forgot to start or stop the timer</span></button>
     ${S.recent.length ? '<button data-go="recent">Recent headaches<span>Add a symptom or fix a mistake</span></button>' : ''}
     ${offline ? `<button data-go="entries">Entries on this phone<span>${S.waiting} saved${S.waiting ? '. Make a file to bring them in' : ''}</span></button>` : live ? '<button data-go="transfer">Going offline<span>Set up the offline log, or bring its file in</span></button>' : ''}</div>
-    ${S.sleep ? `<p class="soft" style="margin-top:12px">Last sleep: ${hm(S.sleep.hours)}${S.sleep.quality ? ', ' + esc(S.sleep.quality) : ''}, up at ${clock(S.sleep.end)}</p>` : ''}
     ${offline ? `<p class="soft" style="margin-top:12px">${S.setupAt ? 'Your lists and counts came from the main app on ' + new Date(S.setupAt).toLocaleString('en-NZ', {day:'numeric', month:'short', hour:'numeric', minute:'2-digit'}) + '. Anything logged there since isn\'t shown here.' : 'Not set up yet. In the main app, tap Going offline, then Open the offline log.'}</p><p class="soft" id="ready"></p>` : ''}`;
   },
   headache: () => `${F.edit ? `<button class="back" data-go="recent">‹ Recent headaches</button><h1>Edit headache</h1><p>${stamp(F.time)}. Your medicine and two-hour check stay as they are.</p>` : head('Headache now')}<h2 style="margin-top:0">Pain, 0 to 10</h2>${pain('pain')}<p class="soft" style="margin-top:8px">5 = functioning but painful. 10 = confined to bed.</p>
@@ -184,6 +195,12 @@ const views = {
     ${(F.symptoms || []).some(v => URGENT.test(v)) ? safety : ''}
     <h2>Early signs, before it began</h2>${F.showEarly || (F.early || []).length ? pick('early') : '<button type="button" data-one="showEarly" data-v="yes">Add early signs</button>'}
     ${F.edit ? '' : when()}<h2>Did it start earlier?</h2>${chips('began', ['No','I woke with it','Yes, pick a time'], 1)}${F.began && F.began !== 'No' ? `<p style="margin-top:8px"><input type="datetime-local" data-in="started" aria-label="When it started" value="${F.started}" max="${local(new Date())}"></p>` : ''}${notes}`,
+  sleep: () => `${head(F.kind === 'wake' ? 'How did you sleep?' : F.kind === 'edit' ? 'Change this sleep' : 'Add a missed sleep')}${chips('slept', SLEPT, 1)}
+    <h2>Started</h2><input type="datetime-local" data-in="from" aria-label="When sleep started" value="${F.from}" max="${local(new Date())}">
+    <h2>Woke up</h2><input type="datetime-local" data-in="to" aria-label="When you woke" value="${F.to}" max="${local(new Date())}">
+    <p style="margin-top:10px" id="length">${sleepLength()}</p>
+    <h2>Notes</h2><textarea data-in="notes" rows="3" aria-label="Sleep notes" placeholder="Optional. Such as woke at 3 am, vivid dreams, woke with a headache"></textarea>
+    ${F.kind === 'wake' ? `<p style="margin-top:20px"><button type="button" data-nosleep="1">${F.drop ? 'Tap again to delete this sleep' : 'Delete this sleep'}</button></p>` : ''}`,
   recent: () => `${head('Recent headaches')}${S.recent.length ? `<p>Tap one to change it.</p><div class="big">${S.recent.map(h => `<button type="button" data-edit="${esc(h.id)}">${stamp(h.time)}<span>Pain ${h.pain}/10${h.symptoms ? '. ' + esc(h.symptoms) : ''}</span></button>`).join('')}</div>` : '<p>None saved yet.</p>'}
     ${offline ? '<p class="soft" style="margin-top:12px">Only headaches logged on this page can be changed here.</p>' : '<p class="soft" style="margin-top:12px">The last 15 are shown. To change a time, edit the Headaches tab in your sheet.</p>'}`,
   medicine() {
@@ -228,7 +245,7 @@ const buttons = {
   evening: () => F.edit === 'yes' ? [] : [[S.eveningTaken && same() ? 'Next: check-in' : (F.taken || []).length ? 'Save and continue' : 'None taken, continue', 'save'], ...(S.eveningTaken ? [] : [['Skip for now', 'skip']])],
   checkin: () => [[!S.checkin ? 'Save check-in' : same() ? 'Done' : 'Save changes', 'save']]
 };
-const go = {headache:[['Save','save'],['Save, add medicine','saveMed']], medicine:[['Save','save']], check:[['Save','save']], health:[['Save','save']]};
+const go = {headache:[['Save','save'],['Save, add medicine','saveMed']], medicine:[['Save','save']], check:[['Save','save']], health:[['Save','save']], sleep:[['Save sleep','save']]};
 
 function drawFoot() {
   const g = view === 'headache' && F.edit ? [['Save changes', 'save']] : buttons[view] ? buttons[view]() : go[view] || []; foot.hidden = !g.length;
@@ -250,7 +267,7 @@ function open_(v, extra) {
     headache:{areas:[], quality:[], symptoms:split(S.last && S.last.symptoms).filter(x => SYMPTOMS.includes(x) || added('symptoms').includes(x)), early:[], began:'No'},
     medicine:{meds:{}, reason:'Headache', newForm:'Tablet', newNum:'1'}, check:{effects:[], group:(S.checks[0] || {}).group},
     evening:{day:day(), taken:ticks(), ...(e && e.at ? {ago:'Pick a time', at:local(new Date(e.at))} : {})},
-    checkin:c ? {day:day(), triggers:split(c.triggers).filter(x => x !== 'None'), headache:c.headache, effect:c.effect || '', after:split(c.after), notes:c.notes || '', stopped:c.stopped ? local(new Date(c.stopped)) : now} : {day:day(), triggers:[], after:[], headache:'', effect:''}, health:{what:[]}
+    checkin:c ? {day:day(), triggers:split(c.triggers).filter(x => x !== 'None'), headache:c.headache, effect:c.effect || '', after:split(c.after), notes:c.notes || '', stopped:c.stopped ? local(new Date(c.stopped)) : now} : {day:day(), triggers:[], after:[], headache:'', effect:''}, health:{what:[]}, sleep:{slept:''}
   }[v], extra);
   if (buttons[v]) F.was = mark();
   draw();
@@ -301,6 +318,15 @@ const build = {
   check() { if (!F.group) return 'There is no dose waiting for an answer.'; if (!F.relief) return 'Choose how well it worked.'; if (F.pain == null) { if (F.relief === 'Pain-free') F.pain = 0; else return 'Choose a pain score.'; } return ['saveCheck', {group:F.group, time:Date.now(), relief:F.relief, pain:F.pain, sideEffects:join(F.effects) || 'None', notes:F.notes}, 'Thanks, saved']; },
   evening() { return ['saveEvening', eveningData(whenMs()), 'Evening medicines saved']; },
   checkin() { if (!F.headache) return 'Answer "Headache today?" first.'; return ['saveCheckin', {date:F.day, headache:F.headache, stopped:F.headache === 'Yes, it stopped' ? new Date(F.stopped).getTime() : null, effect:F.effect, triggers:join(F.triggers) || 'None', after:join(F.after), notes:F.notes}, S.eveningTaken ? 'Check-in saved' : 'Check-in saved. Evening medicines not logged yet.']; },
+  sleep() {
+    const start = exact(F.from, F.fromMs), end = exact(F.to, F.toMs);
+    if (!F.slept) return 'Choose Good, OK or Poor.';
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return 'Fill in both times.';
+    if (end > Date.now() + 6e4) return 'Check when you woke. It can\'t be in the future.';
+    if (end <= start) return 'Check the times. Waking has to be after starting.';
+    if (end - start > 14 * 36e5) return 'That\'s over 14 hours. Check both times.';
+    return ['saveSleep', {id:F.sid, start, end, quality:F.slept, notes:F.notes}, F.kind === 'edit' ? 'Sleep updated' : 'Sleep saved: ' + hm((end - start) / 36e5), F.kind === 'wake' ? 'sleepOff' : 'sleep', F.kind === 'edit' ? '' : F.sid];
+  },
   health() { if (!F.what.length && !F.notes) return 'Choose what happened, or write a note.'; const id = F.id || (F.id = uid('e')); return ['saveHealth', {id, time:whenMs(), what:join(F.what), places:has('what', 'Numbness or tingling') ? join(F.places) : '', side:F.side || '', onset:F.onset || '', lasted:F.lasted || '', withHeadache:F.withHeadache || '', notes:F.notes}, 'Saved', 'health', id]; }
 };
 let busy = false;
@@ -310,7 +336,9 @@ async function save(next, kind = view) {
   const t = b[1].time; if (t !== undefined && (!Number.isFinite(t) || t > Date.now() + 6e4)) return say('Check the date and time. It can\'t be in the future.');
   const btns = foot.querySelectorAll('button'); busy = true; btns.forEach(x => x.disabled = true); if (btns[0]) btns[0].textContent = 'Saving…';
   try {
-    if (await call(b[0], b[1]) === 'none') { busy = false; draw(true); return say('That headache isn\'t in the sheet any more. Nothing was changed.'); }
+    const said = await call(b[0], b[1]);
+    if (said === 'none') { busy = false; draw(true); return say('That headache isn\'t in the sheet any more. Nothing was changed.'); }
+    if (said === 'overlap') { busy = false; draw(true); return say('Not saved. Those times overlap a sleep you\'ve already saved. Change the times, or go Home.'); }
     if (b[0] === 'saveHeadache') weather(b[4]);
     const relief = F.relief, pain0 = F.pain;
     if (kind === 'evening') S.eveningTaken = {at:b[1].time, taken:b[1].taken, skipped:b[1].skipped};
@@ -330,6 +358,22 @@ function weather(id) {
   navigator.geolocation.getCurrentPosition(p => send(Math.round(p.coords.latitude * 10) / 10, Math.round(p.coords.longitude * 10) / 10), () => send(null, null), offline ? {timeout:60000, maximumAge:36e5, enableHighAccuracy:true} : {timeout:8000, maximumAge:36e5});
 }
 function goHome() { draft = null; view = 'home'; F = {}; draw(); if (offline) offline.check(); }
+/* One tap at bedtime. The time is when you tapped, however long saving takes. */
+async function startSleep(btn) {
+  if (busy) return; busy = true; btn.disabled = true; btn.firstChild.textContent = 'Saving…';
+  const start = Date.now(), id = 's' + Math.floor(start / 1000);
+  try {
+    const said = await call('startSleep', {id, start}); S.asleep = {id, start};
+    try { await refresh(); } catch (e) {}
+    busy = false; done = said === 'running' ? {text:'Sleep timer was already on'} : {text:'Sleep started. Good night', kind:'sleepOn', id}; if (offline) offline.keep(); goHome();
+  } catch (e) { busy = false; goHome(); say('Sleep didn\'t start. ' + retryList); }
+}
+async function dropSleep() {
+  if (busy) return; busy = true;
+  try { await call('undo', 'sleepOn', F.sid); S.asleep = null; try { await refresh(); } catch (e) {} busy = false; done = {text:'Sleep deleted'}; goHome(); }
+  catch (e) { busy = false; say('Not deleted. ' + retryList); }
+}
+const sleepForm = (kind, o) => open_('sleep', {kind, sid:o.id, fromMs:o.start, toMs:o.end, from:local(new Date(o.start)), to:local(new Date(o.end)), slept:o.quality || '', notes:o.notes || ''});
 /* Changing the list keeps the answers already on the screen */
 async function changeList(fn, arg, text) {
   if (busy) return; busy = true;
@@ -353,6 +397,11 @@ function tap(e) {
   if (d.check) return open_('check', {group:d.check});
   if (d.save) return save(d.save === 'saveMed' ? 'medicine' : '');
   if (d.undo) return undo();
+  if (d.sleep) return startSleep(b);
+  if (d.wake) return sleepForm('wake', {...S.asleep, end:Date.now()});
+  if (d.lastsleep) return sleepForm('edit', S.sleep);
+  if (d.addsleep) { const to = new Date(); to.setSeconds(0, 0); if (to.getHours() >= 7) to.setHours(7, 0); return sleepForm('add', {id:'s' + Math.floor(Date.now() / 1000) + 'p', start:to - 8 * 36e5, end:to.getTime()}); }
+  if (d.nosleep) { if (!F.drop) { F.drop = 1; return draw(true); } return dropSleep(); }
   if (d.add) {
     const name = String(F.newName || '').replace(/[,\s]+/g, ' ').trim(), dose = String(F.newDose || '').replace(/[,\s]+/g, ' ').trim();
     if (!name) return say('Type a name for the new item.');
@@ -395,7 +444,7 @@ function tap(e) {
 document.addEventListener('click', tap);
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.zone) { e.preventDefault(); tap(e); } });
 document.addEventListener('change', e => { if (e.target.id === 'file' && e.target.files[0]) { const f = e.target.files[0]; f.text().then(bringIn).catch(() => say('That file couldn\'t be read.')); e.target.value = ''; } });
-document.addEventListener('input', e => { if (e.target.dataset.in) { F[e.target.dataset.in] = e.target.value; if (buttons[view] && !busy) drawFoot(); } });
+document.addEventListener('input', e => { if (e.target.dataset.in) { F[e.target.dataset.in] = e.target.value; const l = document.getElementById('length'); if (l && view === 'sleep') l.textContent = sleepLength(); if (buttons[view] && !busy) drawFoot(); } });
 
 async function start(q, kept, hash) {
   const bar = document.getElementById('demo'); bar.hidden = live; if (offline) bar.textContent = 'Offline log. Saved on this phone only.';

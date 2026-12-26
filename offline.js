@@ -1,12 +1,14 @@
 /**
  * MIGRAINE LOG - offline log, storage
  * File:     offline.js
- * Version:  2.2
- * Released: 26 December 2026
+ * Version:  2.3
+ * Released: 27 December 2026
  *
  * Keeps entries in this browser and makes the file for the main app to bring in.
  *
  * VERSION HISTORY (newest first)
+ * 2.3  27 Dec 2026
+ *      - Sleep timer, sleep ratings and notes are kept here and brought into the sheet later.
  * 2.2  26 Dec 2026
  *      - Headaches logged here can be changed.
  *      - New medicines and list items are kept and brought into the sheet later.
@@ -32,7 +34,11 @@ window.OFFLINE = (() => {
   const store = o => localStorage.setItem(KEY, JSON.stringify(o)); // throws if full, so the page can say so
   const fail = () => { throw new Error('Nothing saved'); };
   const nice = d => new Date(d + 'T12:00').toLocaleDateString('en-NZ', {weekday: 'short', day: 'numeric', month: 'short'});
-  const NAMES = {saveHeadache: a => `Headache ${a.pain}/10`, saveDoses: a => a.items.map(m => `${m.name} ${m.number} x ${m.strength}`).join(', '), saveCheck: a => `Did it work? ${a.relief}`, saveCheckin: a => `Daily check-in for ${nice(a.date)}`, saveEvening: a => `Evening medicines for ${nice(a.date)}`, saveHealth: a => a.what || 'Note', addEvening: a => `Added to evening list: ${a.name}`, removeEvening: a => `Removed from evening list: ${a.name}`, addMedicine: a => `Added medicine: ${a.name} ${a.strength}`, removeMedicine: a => `Removed medicine: ${a.name} ${a.strength}`, addItem: a => `Added to ${a.list}: ${a.name}`, removeItem: a => `Removed from ${a.list}: ${a.name}`};
+  const span = a => { const m = Math.round((a.end - a.start) / 6e4); return `${Math.floor(m / 60)} h ${m % 60} min`; };
+  const NAMES = {saveSleep: a => `Sleep ${span(a)}, ${a.quality}`, saveHeadache: a => `Headache ${a.pain}/10`, saveDoses: a => a.items.map(m => `${m.name} ${m.number} x ${m.strength}`).join(', '), saveCheck: a => `Did it work? ${a.relief}`, saveCheckin: a => `Daily check-in for ${nice(a.date)}`, saveEvening: a => `Evening medicines for ${nice(a.date)}`, saveHealth: a => a.what || 'Note', addEvening: a => `Added to evening list: ${a.name}`, removeEvening: a => `Removed from evening list: ${a.name}`, addMedicine: a => `Added medicine: ${a.name} ${a.strength}`, removeMedicine: a => `Removed medicine: ${a.name} ${a.strength}`, addItem: a => `Added to ${a.list}: ${a.name}`, removeItem: a => `Removed from ${a.list}: ${a.name}`};
+
+  /* The running sleep timer: started here, or in the main app before you went offline */
+  const asleep = o => o.asleep || (o.setup.asleep && o.setup.asleep.id !== o.dropped && !o.log.some(e => e.fn === 'saveSleep' && e.arg.id === o.setup.asleep.id) ? o.setup.asleep : null);
 
   function state() {
     const o = load(), s = o.setup, of = fn => o.log.filter(e => e.fn === fn).map(e => e.arg), now = Date.now();
@@ -40,6 +46,7 @@ window.OFFLINE = (() => {
     const triptans = s.triptans.concat(doses.filter(tri).map(d => [d.time, tri(d)])).filter(t => t[0] <= now);
     const month = today().slice(0, 7), count = (old, list) => new Set(old.concat(list.map(d => ymd(d.time))).filter(d => d.slice(0, 7) === month)).size;
     const eve = (s.eveningLast ? [s.eveningLast] : []).concat(of('saveEvening').map(e => ({date: e.date, at: e.time, taken: e.taken, skipped: e.skipped}))).sort((a, b) => a.date < b.date ? -1 : 1);
+    const slept = of('saveSleep').sort((a, b) => b.end - a.end)[0];
     const ins = (s.checkinLast ? [s.checkinLast] : []).concat(of('saveCheckin')), heads = of('saveHeadache').sort((a, b) => b.time - a.time);
     return JSON.stringify({
       medicines: s.medicines, evening: s.evening, triptanNote: s.triptanNote || '', setupAt: s.at,
@@ -48,10 +55,10 @@ window.OFFLINE = (() => {
       eveningTaken: eve.filter(e => e.date === today()).pop() || null, eveningBefore: eve.filter(e => e.date < today()).pop() || null,
       checkin: ins.filter(c => c.date === today()).pop() || null, day: today(),
       appUrl: /^https:\/\/script\.google\.com\/[\w./-]+\/exec$/.test(s.app || '') ? s.app : '', headacheToday: heads.some(h => h.pain > 0 && ymd(h.time - 4 * H) === today()),
-      last: heads[0] || s.last || null, items: s.items || [], recent: heads.slice(0, 15), sleep: null,
+      last: heads[0] || s.last || null, items: s.items || [], recent: heads.slice(0, 15), sleep: slept && now - slept.end < 48 * H ? slept : null, asleep: asleep(o),
       headacheRecent: heads.some(h => h.pain > 0 && now - h.time < 60 * H) || now - (s.last && s.last.time || 0) < 60 * H,
       checks: (s.checks || []).concat(doses.filter(d => d.reason === 'Headache').map(d => ({group: d.group, time: d.time, names: d.items.map(m => m.name)}))).filter(c => !checked.includes(c.group) && now - c.time < 36 * H && now >= c.time).sort((a, b) => b.time - a.time),
-      waiting: o.log.length, auto: o.auto !== false, entries: o.log.slice().sort((a, b) => b.at - a.at).map(e => ({n: e.n, text: NAMES[e.fn](e.arg), when: new Date(e.arg.time || e.at).toLocaleString('en-NZ', {weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'})}))
+      waiting: o.log.length, auto: o.auto !== false, entries: o.log.slice().sort((a, b) => b.at - a.at).map(e => ({n: e.n, text: NAMES[e.fn](e.arg), when: new Date(e.arg.time || e.arg.end || e.at).toLocaleString('en-NZ', {weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'})}))
     });
   }
 
@@ -67,6 +74,10 @@ window.OFFLINE = (() => {
     if (fn === 'remove') { const gone = o.log.find(e => e.n === a); o.log = o.log.filter(e => e.n !== a && !(gone && gone.fn === 'saveDoses' && e.fn === 'saveCheck' && e.arg.group === gone.arg.group)); store(o); return 'ok'; }
     if (fn === 'auto') { o.auto = o.auto === false; store(o); return 'ok'; }
     if (fn === 'clear') { o.log = []; store(o); return 'ok'; }
+    if (fn === 'startSleep') { if (asleep(o)) return 'running'; o.asleep = a; store(o); return 'ok'; }
+    if (fn === 'undo' && a === 'sleepOn') { if (o.asleep && o.asleep.id === b) o.asleep = null; else o.dropped = b; store(o); return 'ok'; }
+    if (fn === 'undo' && a === 'sleepOff') { const e = o.log.find(x => x.arg.id === b); if (e && !asleep(o)) o.asleep = {id: b, start: e.arg.start}; o.log = o.log.filter(x => x !== e); store(o); return 'ok'; }
+    if (fn === 'saveSleep') { if (o.log.some(e => e.fn === fn && e.arg.id !== a.id && a.start < e.arg.end && a.end > e.arg.start)) return 'overlap'; if (o.asleep && o.asleep.id === a.id) o.asleep = null; }
     if (fn === 'undo') { o.log = o.log.filter(e => e.arg.id !== b && e.arg.group !== b); store(o); return 'ok'; }
     if (fn === 'addWeather') { const e = o.log.find(x => x.fn === 'saveHeadache' && x.arg.id === a); if (e && typeof b === 'number') { e.loc = [b, c]; store(o); } return 'ok'; }
     if (fn === 'editHeadache') { const e = o.log.find(x => x.fn === 'saveHeadache' && x.arg.id === a.id); if (!e) return 'none'; Object.assign(e.arg, a); e.edited = Date.now(); store(o); return 'ok'; }
