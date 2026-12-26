@@ -1,13 +1,15 @@
 /**
  * MIGRAINE LOG - offline log, offline copy
  * File:     sw.js
- * Version:  2.3
+ * Version:  2.4
  * Released: 27 December 2026
  *
  * Keeps a copy of the page on the phone so it opens without a connection.
  * NAME below must change with every version, or phones keep the old copy.
  *
  * VERSION HISTORY (newest first)
+ * 2.4  27 Dec 2026
+ *      - No change except the version number, so phones fetch the new files.
  * 2.3  27 Dec 2026
  *      - No change except the version number, so phones fetch the new files.
  * 2.2  26 Dec 2026
@@ -23,7 +25,7 @@
  * Numbering: 2.1, 2.2 for fixes and small additions; 3.0 for a major change.
  * All files in the main app and the offline log share one version number.
  */
-const NAME = 'migraine-offline-2.3', FILES = ['./', './index.html', './offline.js', './app.webmanifest', './icon.png'];
+const NAME = 'migraine-offline-2.4', FILES = ['./', './index.html', './offline.js', './app.webmanifest', './icon.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(NAME).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('migraine-offline-') && n !== NAME).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

@@ -2,13 +2,17 @@
 <!--
   MIGRAINE LOG - offline log, page
   File:     index.html
-  Version:  2.3
+  Version:  2.4
   Released: 27 December 2026
 
   Works with offline.js, sw.js, app.webmanifest and icon.png.
   Holds no personal entries. Those stay in the browser on the phone.
 
   VERSION HISTORY (newest first)
+  2.4  27 Dec 2026
+       - When you get up, choose night sleep, nap or in bed with a headache. The app suggests one from the start time.
+       - On headache days the check-in asks about work, household jobs, and family or social plans.
+       - MIDAS score screen for the last 90 days. Earlier headache days can be answered there.
   2.3  27 Dec 2026
        - Start sleep button. When you wake, tap I'm awake, rate the sleep and add notes.
        - A missed sleep can be added, and the last one changed.
@@ -102,6 +106,9 @@ const EVENTS = ['Numbness or tingling','Weakness','Trouble finding words','Visio
 const PLACES = ['Around the ear','Cheek','Mouth or lips','Arm','Hand','Leg','Foot','Somewhere else'];
 const TRIGGERS = ['Stress','Bright light or sunstrike','Loud places','Strong smells','Alcohol','More caffeine than usual','Less caffeine than usual','Late or missed meal','Not enough water','Lots of screen time','Hard exercise','Unwell'];
 const SLEPT = ['Good','OK','Poor'];
+const BED = 'In bed with a headache', KINDS = ['Night sleep','Nap',BED];
+/* The three check-in questions behind the MIDAS score. */
+const IMPACT = [['work','Work',['Normal','Half or less','Missed','Not a work day']],['home','Household jobs',['Normal','Half or less','Missed']],['family','Family, social or leisure',['Normal','Half or less','Missed']]];
 const URGENT = /chest|weakness|breathless|words/i;
 
 const demo = {};
@@ -154,7 +161,23 @@ function ticks() {
 const tickList = edit => `<div class="list">${S.evening.map(m => edit ? `<div class="row"><span>${esc(label(m))}</span><button type="button" style="width:auto" data-drop="${esc(m.name)}" aria-label="Remove ${esc(m.name)}">Remove</button></div>`
   : `<button type="button" data-many="taken" data-v="${esc(label(m))}" aria-pressed="${has('taken', label(m))}"><i>${has('taken', label(m)) ? '✓' : ''}</i>${esc(label(m))}${m.regular ? '' : '<em>sometimes</em>'}</button>`).join('')}${edit ? '' : extras().map(x => `<button type="button" data-many="taken" data-v="${esc(x)}" aria-pressed="${has('taken', x)}"><i>${has('taken', x) ? '✓' : ''}</i>${esc(x)}<em>off your list</em></button>`).join('')}</div>`;
 const addForm = () => F.adding ? `<div class="card" style="border:1px solid var(--line);margin-top:12px"><p><input data-in="newName" aria-label="Name" placeholder="Name, such as Vitamin D" maxlength="60"></p><p><input data-in="newDose" aria-label="Dose" placeholder="Dose, such as 1000 IU" maxlength="40"></p>${chips('newReg', ['Most evenings','Only sometimes'], 1)}<p></p><div class="row"><button type="button" class="go" data-add="1">Add to list</button><button type="button" data-one="adding" data-v="">Cancel</button></div></div>` : `<button type="button" class="back" data-one="adding" data-v="yes">+ Add an item</button>`;
-const mark = () => view === 'evening' ? JSON.stringify([[...(F.taken || [])].sort(), F.ago, F.at]) : JSON.stringify([F.headache, F.headache === 'Yes, it stopped' ? F.stopped : '', F.effect, [...(F.triggers || [])].sort(), [...(F.after || [])].sort(), F.notes]);
+/* MIDAS adds up days in five groups: work missed, work halved, household missed, household halved, and family or social missed. */
+const full = d => !!(d.work && d.home && d.family);
+const impactDay = date => (S.impact || []).find(d => d.date === date);
+const toAnswer = () => (S.impact || []).filter(d => !full(d)).sort((a, b) => a.date < b.date ? 1 : -1);
+function midas() {
+  const all = S.impact || [], n = (k, v) => all.filter(d => d[k] === v).length;
+  const parts = [['Work missed', n('work', 'Missed')], ['Work cut by half or more', n('work', 'Half or less')], ['Household jobs missed', n('home', 'Missed')], ['Household jobs cut by half or more', n('home', 'Half or less')], ['Family, social or leisure missed', n('family', 'Missed')]];
+  const score = parts.reduce((t, p) => t + p[1], 0), done = all.filter(full).length;
+  return {parts, score, done, days:all.length, grade:score > 20 ? 'Grade 4, severe disability' : score > 10 ? 'Grade 3, moderate disability' : score > 5 ? 'Grade 2, mild disability' : 'Grade 1, little or no disability'};
+}
+const impactAsk = () => `<p class="soft">Because of your headache. "Half or less" means you got through half or less of what you normally would. If nothing was planned, choose Normal.</p>${IMPACT.map(([k, t, list]) => `<h2>${t}</h2>${chips(k, list, 1)}`).join('')}`;
+/* Keeps the check-in's older one-answer column filled in on headache days */
+const effectOf = () => { const a = IMPACT.map(([k]) => F[k]); return a.includes('Missed') ? 'Missed work or plans' : a.includes('Half or less') ? 'About half capacity' : a.some(Boolean) ? 'Normal' : ''; };
+const suggest = text => { const h = new Date(text).getHours(); return h >= 7 && h < 19 ? 'Nap' : 'Night sleep'; };
+const sleepWord = t => t === 'Nap' ? 'nap' : t === BED ? 'time in bed' : 'sleep';
+
+const mark = () => view === 'evening' ? JSON.stringify([[...(F.taken || [])].sort(), F.ago, F.at]) : JSON.stringify([F.headache, F.headache === 'Yes, it stopped' ? F.stopped : '', F.effect, F.work, F.home, F.family, [...(F.triggers || [])].sort(), [...(F.after || [])].sort(), F.notes]);
 const same = () => F.was === mark(); // nothing changed since it was last saved
 
 const medsLine = () => { const e = S.eveningTaken; return e.taken === 'None' ? 'Evening medicines: none taken' : 'Evening medicines: ' + (e.at ? 'taken at ' + clock(e.at) : 'logged'); };
@@ -180,10 +203,11 @@ const views = {
     <div class="big"><button class="main" data-go="headache">Headache now<span>Pain, place and symptoms</span></button>
     <button data-go="medicine">Took medicine<span>${S.lastTriptan ? 'Last triptan ' + ago(S.lastTriptan) : 'Pain relief and triptans'}</span></button>
     <button data-go="checkin">Daily check-in<span>${e ? medsLine() : 'Evening medicines: not logged yet'}</span><span>Check-in: ${S.checkin ? 'done today' + (e ? '. Tap to change' : '') : late ? 'ready when you are' : 'best in the evening'}</span></button>
-    ${S.asleep ? '' : '<button data-sleep="1">Start sleep<span>Tap when you turn the light out</span></button>'}</div>
+    ${S.asleep ? '' : '<button data-sleep="1">Start sleep<span>For the night, a nap or lying down with a headache</span></button>'}</div>
     <div class="counts" style="margin-top:12px"><div><b>${S.medicineDays}</b>medicine days this month</div><div><b>${S.triptanDays}</b>triptan days this month</div></div>
     <div class="big"><button data-go="health">Something else<span>Numbness, heart, stomach, illness</span></button>
-    ${S.sleep ? `<button data-lastsleep="1">Last sleep: ${hm((S.sleep.end - S.sleep.start) / 36e5)}<span>${S.sleep.quality ? esc(S.sleep.quality) + ', u' : 'U'}p at ${clock(S.sleep.end)}. Tap to change or add a note</span></button>` : ''}
+    ${S.sleep ? `<button data-lastsleep="1">Last ${sleepWord(S.sleep.type)}: ${hm((S.sleep.end - S.sleep.start) / 36e5)}<span>${S.sleep.quality ? esc(S.sleep.quality) + ', u' : 'U'}p at ${clock(S.sleep.end)}. Tap to change or add a note</span></button>` : ''}
+    ${(m => m.days ? `<button data-go="midas">MIDAS score: ${m.score}${m.done < m.days ? ' so far' : ''}<span>${m.done} of ${m.days} headache days answered</span></button>` : '')(midas())}
     <button data-addsleep="1">Add a missed sleep<span>If you forgot to start or stop the timer</span></button>
     ${S.recent.length ? '<button data-go="recent">Recent headaches<span>Add a symptom or fix a mistake</span></button>' : ''}
     ${offline ? `<button data-go="entries">Entries on this phone<span>${S.waiting} saved${S.waiting ? '. Make a file to bring them in' : ''}</span></button>` : live ? '<button data-go="transfer">Going offline<span>Set up the offline log, or bring its file in</span></button>' : ''}</div>
@@ -195,12 +219,23 @@ const views = {
     ${(F.symptoms || []).some(v => URGENT.test(v)) ? safety : ''}
     <h2>Early signs, before it began</h2>${F.showEarly || (F.early || []).length ? pick('early') : '<button type="button" data-one="showEarly" data-v="yes">Add early signs</button>'}
     ${F.edit ? '' : when()}<h2>Did it start earlier?</h2>${chips('began', ['No','I woke with it','Yes, pick a time'], 1)}${F.began && F.began !== 'No' ? `<p style="margin-top:8px"><input type="datetime-local" data-in="started" aria-label="When it started" value="${F.started}" max="${local(new Date())}"></p>` : ''}${notes}`,
-  sleep: () => `${head(F.kind === 'wake' ? 'How did you sleep?' : F.kind === 'edit' ? 'Change this sleep' : 'Add a missed sleep')}${chips('slept', SLEPT, 1)}
+  sleep: () => `${head(F.kind === 'wake' ? 'Getting up' : F.kind === 'edit' ? 'Change this entry' : 'Add a missed sleep')}<h2 style="margin-top:0">What was it?</h2>${chips('type', KINDS, 1)}
+    ${F.type === BED ? '<p class="soft" style="margin-top:8px">Kept apart from your sleep hours, so a bad day doesn\'t look like a restful one.</p>' : `<h2>How did you sleep?</h2>${chips('slept', SLEPT, 1)}`}
     <h2>Started</h2><input type="datetime-local" data-in="from" aria-label="When sleep started" value="${F.from}" max="${local(new Date())}">
     <h2>Woke up</h2><input type="datetime-local" data-in="to" aria-label="When you woke" value="${F.to}" max="${local(new Date())}">
     <p style="margin-top:10px" id="length">${sleepLength()}</p>
     <h2>Notes</h2><textarea data-in="notes" rows="3" aria-label="Sleep notes" placeholder="Optional. Such as woke at 3 am, vivid dreams, woke with a headache"></textarea>
-    ${F.kind === 'wake' ? `<p style="margin-top:20px"><button type="button" data-nosleep="1">${F.drop ? 'Tap again to delete this sleep' : 'Delete this sleep'}</button></p>` : ''}`,
+    ${F.kind === 'wake' ? `<p style="margin-top:20px"><button type="button" data-nosleep="1">${F.drop ? 'Tap again to delete this entry' : 'Delete this entry'}</button></p>` : ''}`,
+  midas() {
+    const m = midas(), todo = toAnswer(), line = d => IMPACT.map(([k, t]) => d[k] && d[k] !== 'Normal' && d[k] !== 'Not a work day' ? t + ': ' + d[k].toLowerCase() : '').filter(Boolean).join('. ') || 'Normal';
+    const row = d => `<button type="button" data-impact="${d.date}">${niceDay(d.date)}<span>${d.pain ? 'Pain ' + d.pain + '/10. ' : ''}${full(d) ? esc(line(d)) : 'Not answered'}</span></button>`;
+    return `${head('MIDAS score')}<div class="card"><p style="font-size:34px;font-weight:650;line-height:1.2;margin:0">${m.score}</p><p style="margin:4px 0 0">${m.done < m.days ? `So far, from ${m.done} of ${m.days} headache days in the last 90 days. Answer the rest below, or it will be too low.` : `${m.grade}. From all ${m.days} headache days in the last 90 days.`}</p></div>
+    ${m.parts.map(p => `<div class="med row"><span>${p[0]}</span><b>${p[1]}</b></div>`).join('')}
+    <p class="soft" style="margin-top:12px">Worked out from your diary with the MIDAS questions. A day can count once for work, once for household jobs and once for family or social. Your doctor may still ask you to fill in the form.</p>
+    ${todo.length ? `<h2>Not answered yet</h2><p class="soft">Skip any you can't remember.</p><div class="big">${todo.map(row).join('')}</div>` : ''}
+    ${m.done ? `<h2>Answered</h2><div class="big">${S.impact.filter(full).sort((a, b) => a.date < b.date ? 1 : -1).map(row).join('')}</div>` : ''}`;
+  },
+  impact: () => `<button class="back" data-go="midas">‹ MIDAS score</button><h1>${niceDay(F.date)}</h1>${F.pain ? `<p>Peak pain ${F.pain}/10</p>` : ''}${impactAsk()}`,
   recent: () => `${head('Recent headaches')}${S.recent.length ? `<p>Tap one to change it.</p><div class="big">${S.recent.map(h => `<button type="button" data-edit="${esc(h.id)}">${stamp(h.time)}<span>Pain ${h.pain}/10${h.symptoms ? '. ' + esc(h.symptoms) : ''}</span></button>`).join('')}</div>` : '<p>None saved yet.</p>'}
     ${offline ? '<p class="soft" style="margin-top:12px">Only headaches logged on this page can be changed here.</p>' : '<p class="soft" style="margin-top:12px">The last 15 are shown. To change a time, edit the Headaches tab in your sheet.</p>'}`,
   medicine() {
@@ -223,7 +258,7 @@ const views = {
     ${S.eveningTaken ? `<p>${medsLine()}.</p>` : '<div class="card alert">Evening medicines aren\'t logged yet. Tap ‹ Evening medicines above when you\'ve taken them.</div>'}${S.checkin ? '<div class="card">Already saved. Change anything that\'s different.</div>' : ''}<h2>Headache today?</h2>${chips('headache', ['No','Yes, it stopped','Yes, still going'], 1)}
     ${F.headache === 'No' && S.headacheToday ? '<p class="soft" style="margin-top:8px">You logged a headache earlier today. Did you mean "Yes, it stopped"?</p>' : ''}
     ${F.headache === 'Yes, it stopped' ? `<h2>When did it stop?</h2><input type="datetime-local" data-in="stopped" aria-label="When it stopped" value="${F.stopped}" max="${local(new Date())}">` : ''}
-    <h2>Effect on your day</h2>${chips('effect', ['Normal','About half capacity','Missed work or plans'], 1)}
+    ${/^Yes/.test(F.headache) ? '<h2>Effect on your day</h2>' + impactAsk() : `<h2>Effect on your day</h2>${chips('effect', ['Normal','About half capacity','Missed work or plans'], 1)}`}
     ${F.headache === 'Yes, it stopped' || (F.headache === 'No' && S.headacheRecent) || (F.after || []).length ? `<h2>After-effects</h2><p class="soft">Since your headache stopped. Leave blank for none.</p>${pick('after')}` : ''}
     <h2>Any of these today?</h2><p class="soft">Tick them on good days too. That's what makes them testable.</p>${pick('triggers')}${notes}`,
   transfer: () => `${head('Going offline')}<div id="progress" role="status">${progress()}</div>${F.bring ? `<div class="card alert"><strong>From your offline log</strong><p>${F.count === 1 ? '1 entry is' : F.count + ' entries are'} ready to add to your sheet.</p><button type="button" class="go wide" data-bring="1">Bring ${F.count === 1 ? 'it' : 'them'} in</button></div>` : ''}<h2 style="margin-top:0">Before you go</h2>
@@ -243,9 +278,10 @@ const views = {
 /* Evening and check-in buttons depend on what's already saved */
 const buttons = {
   evening: () => F.edit === 'yes' ? [] : [[S.eveningTaken && same() ? 'Next: check-in' : (F.taken || []).length ? 'Save and continue' : 'None taken, continue', 'save'], ...(S.eveningTaken ? [] : [['Skip for now', 'skip']])],
+  impact: () => [['Save', 'save'], ['Skip', 'skipDay']],
   checkin: () => [[!S.checkin ? 'Save check-in' : same() ? 'Done' : 'Save changes', 'save']]
 };
-const go = {headache:[['Save','save'],['Save, add medicine','saveMed']], medicine:[['Save','save']], check:[['Save','save']], health:[['Save','save']], sleep:[['Save sleep','save']]};
+const go = {headache:[['Save','save'],['Save, add medicine','saveMed']], medicine:[['Save','save']], check:[['Save','save']], health:[['Save','save']], sleep:[['Save','save']]};
 
 function drawFoot() {
   const g = view === 'headache' && F.edit ? [['Save changes', 'save']] : buttons[view] ? buttons[view]() : go[view] || []; foot.hidden = !g.length;
@@ -261,13 +297,14 @@ function draw(keep) {
 function open_(v, extra) {
   const now = local(new Date()), e = S.eveningTaken, c = S.checkin;
   view = v; if (v !== 'home') done = null;
+  const im = impactDay(day()) || {};
   if (v === 'checkin' && draft && draft.day === day()) { F = draft; draft = null; return draw(); }
   if (v === 'transfer' && S.offlineUrl) call('getSetup').then(j => { if (view === v) { F.setup = pack(j); draw(true); } }).catch(() => say('Couldn\'t get your lists. Check your connection and try again.'));
   F = Object.assign({ago:'Now', at:now, started:now, stopped:now, notes:''}, {
     headache:{areas:[], quality:[], symptoms:split(S.last && S.last.symptoms).filter(x => SYMPTOMS.includes(x) || added('symptoms').includes(x)), early:[], began:'No'},
     medicine:{meds:{}, reason:'Headache', newForm:'Tablet', newNum:'1'}, check:{effects:[], group:(S.checks[0] || {}).group},
     evening:{day:day(), taken:ticks(), ...(e && e.at ? {ago:'Pick a time', at:local(new Date(e.at))} : {})},
-    checkin:c ? {day:day(), triggers:split(c.triggers).filter(x => x !== 'None'), headache:c.headache, effect:c.effect || '', after:split(c.after), notes:c.notes || '', stopped:c.stopped ? local(new Date(c.stopped)) : now} : {day:day(), triggers:[], after:[], headache:'', effect:''}, health:{what:[]}, sleep:{slept:''}
+    checkin:c ? {day:day(), triggers:split(c.triggers).filter(x => x !== 'None'), headache:c.headache, effect:c.effect || '', work:im.work, home:im.home, family:im.family, after:split(c.after), notes:c.notes || '', stopped:c.stopped ? local(new Date(c.stopped)) : now} : {day:day(), triggers:[], after:[], headache:'', effect:'', work:im.work, home:im.home, family:im.family}, health:{what:[]}, sleep:{slept:''}
   }[v], extra);
   if (buttons[v]) F.was = mark();
   draw();
@@ -317,16 +354,18 @@ const build = {
   medicine() { const items = S.medicines.filter(m => F.meds[mid(m)]).map(m => ({...m, number:F.meds[mid(m)]})); if (!items.length) return 'Tap what you took first.'; const g = F.id || (F.id = uid('d')); return ['saveDoses', {group:g, time:whenMs(), items, reason:F.reason, notes:F.notes}, F.reason === 'Headache' ? (offline ? 'Medicine saved. Set a phone alarm for the 2-hour check.' : 'Medicine saved. I\'ll check in 2 hours after the dose.') : 'Medicine saved', 'doses', g]; },
   check() { if (!F.group) return 'There is no dose waiting for an answer.'; if (!F.relief) return 'Choose how well it worked.'; if (F.pain == null) { if (F.relief === 'Pain-free') F.pain = 0; else return 'Choose a pain score.'; } return ['saveCheck', {group:F.group, time:Date.now(), relief:F.relief, pain:F.pain, sideEffects:join(F.effects) || 'None', notes:F.notes}, 'Thanks, saved']; },
   evening() { return ['saveEvening', eveningData(whenMs()), 'Evening medicines saved']; },
-  checkin() { if (!F.headache) return 'Answer "Headache today?" first.'; return ['saveCheckin', {date:F.day, headache:F.headache, stopped:F.headache === 'Yes, it stopped' ? new Date(F.stopped).getTime() : null, effect:F.effect, triggers:join(F.triggers) || 'None', after:join(F.after), notes:F.notes}, S.eveningTaken ? 'Check-in saved' : 'Check-in saved. Evening medicines not logged yet.']; },
+  checkin() { if (!F.headache) return 'Answer "Headache today?" first.'; return ['saveCheckin', {date:F.day, headache:F.headache, stopped:F.headache === 'Yes, it stopped' ? new Date(F.stopped).getTime() : null, ...(/^Yes/.test(F.headache) ? {effect:effectOf(), work:F.work || '', home:F.home || '', family:F.family || ''} : {effect:F.effect, work:'', home:'', family:''}), triggers:join(F.triggers) || 'None', after:join(F.after), notes:F.notes}, S.eveningTaken ? 'Check-in saved' : 'Check-in saved. Evening medicines not logged yet.']; },
   sleep() {
     const start = exact(F.from, F.fromMs), end = exact(F.to, F.toMs);
-    if (!F.slept) return 'Choose Good, OK or Poor.';
+    const bed = F.type === BED;
+    if (!bed && !F.slept) return 'Choose Good, OK or Poor.';
     if (!Number.isFinite(start) || !Number.isFinite(end)) return 'Fill in both times.';
     if (end > Date.now() + 6e4) return 'Check when you woke. It can\'t be in the future.';
     if (end <= start) return 'Check the times. Waking has to be after starting.';
     if (end - start > 14 * 36e5) return 'That\'s over 14 hours. Check both times.';
-    return ['saveSleep', {id:F.sid, start, end, quality:F.slept, notes:F.notes}, F.kind === 'edit' ? 'Sleep updated' : 'Sleep saved: ' + hm((end - start) / 36e5), F.kind === 'wake' ? 'sleepOff' : 'sleep', F.kind === 'edit' ? '' : F.sid];
+    return ['saveSleep', {id:F.sid, start, end, type:F.type, quality:bed ? '' : F.slept, notes:F.notes}, F.kind === 'edit' ? 'Entry updated' : (bed ? 'Time in bed' : F.type === 'Nap' ? 'Nap' : 'Sleep') + ' saved: ' + hm((end - start) / 36e5), F.kind === 'wake' ? 'sleepOff' : 'sleep', F.kind === 'edit' ? '' : F.sid];
   },
+  impact() { return IMPACT.some(([k]) => !F[k]) ? 'Answer all three, or tap Skip.' : ['saveImpact', {date:F.date, work:F.work, home:F.home, family:F.family}, 'Saved']; },
   health() { if (!F.what.length && !F.notes) return 'Choose what happened, or write a note.'; const id = F.id || (F.id = uid('e')); return ['saveHealth', {id, time:whenMs(), what:join(F.what), places:has('what', 'Numbness or tingling') ? join(F.places) : '', side:F.side || '', onset:F.onset || '', lasted:F.lasted || '', withHeadache:F.withHeadache || '', notes:F.notes}, 'Saved', 'health', id]; }
 };
 let busy = false;
@@ -339,6 +378,7 @@ async function save(next, kind = view) {
     const said = await call(b[0], b[1]);
     if (said === 'none') { busy = false; draw(true); return say('That headache isn\'t in the sheet any more. Nothing was changed.'); }
     if (said === 'overlap') { busy = false; draw(true); return say('Not saved. Those times overlap a sleep you\'ve already saved. Change the times, or go Home.'); }
+    if (kind === 'impact') { busy = false; S.impact = S.impact.filter(d => d.date !== F.date).concat({pain:F.pain, ...b[1]}); if (offline) { offline.keep(); refresh().catch(() => {}); } return nextDay(); } // no reload, so a run of days is quick
     if (b[0] === 'saveHeadache') weather(b[4]);
     const relief = F.relief, pain0 = F.pain;
     if (kind === 'evening') S.eveningTaken = {at:b[1].time, taken:b[1].taken, skipped:b[1].skipped};
@@ -370,10 +410,13 @@ async function startSleep(btn) {
 }
 async function dropSleep() {
   if (busy) return; busy = true;
-  try { await call('undo', 'sleepOn', F.sid); S.asleep = null; try { await refresh(); } catch (e) {} busy = false; done = {text:'Sleep deleted'}; goHome(); }
+  try { await call('undo', 'sleepOn', F.sid); S.asleep = null; try { await refresh(); } catch (e) {} busy = false; done = {text:'Entry deleted'}; goHome(); }
   catch (e) { busy = false; say('Not deleted. ' + retryList); }
 }
-const sleepForm = (kind, o) => open_('sleep', {kind, sid:o.id, fromMs:o.start, toMs:o.end, from:local(new Date(o.start)), to:local(new Date(o.end)), slept:o.quality || '', notes:o.notes || ''});
+/* MIDAS answers for one past day, then on to the next older day without any */
+const openDay = d => open_('impact', {date:d.date, pain:d.pain, work:d.work, home:d.home, family:d.family});
+const nextDay = () => { const n = toAnswer().find(d => d.date < F.date); n ? openDay(n) : open_('midas'); };
+const sleepForm = (kind, o) => open_('sleep', {kind, sid:o.id, fromMs:o.start, toMs:o.end, from:local(new Date(o.start)), to:local(new Date(o.end)), type:o.type || suggest(o.start), picked:!!o.type, slept:o.quality || '', notes:o.notes || ''});
 /* Changing the list keeps the answers already on the screen */
 async function changeList(fn, arg, text) {
   if (busy) return; busy = true;
@@ -392,12 +435,14 @@ function tap(e) {
   if (d.go === 'evening') { draft = F; return open_('evening'); } // back from step 2
   if (d.go) return d.go === 'home' ? (done = null, goHome()) : d.go === 'checkin' ? openEvening() : open_(d.go);
   if (d.save === 'skip') return open_('checkin');
+  if (d.save === 'skipDay') return nextDay();
   if (d.save && view === 'evening' && S.eveningTaken && same()) return open_('checkin');
   if (d.save && view === 'checkin' && S.checkin && same()) { done = null; return goHome(); }
   if (d.check) return open_('check', {group:d.check});
   if (d.save) return save(d.save === 'saveMed' ? 'medicine' : '');
   if (d.undo) return undo();
   if (d.sleep) return startSleep(b);
+  if (d.impact) return openDay(impactDay(d.impact));
   if (d.wake) return sleepForm('wake', {...S.asleep, end:Date.now()});
   if (d.lastsleep) return sleepForm('edit', S.sleep);
   if (d.addsleep) { const to = new Date(); to.setSeconds(0, 0); if (to.getHours() >= 7) to.setHours(7, 0); return sleepForm('add', {id:'s' + Math.floor(Date.now() / 1000) + 'p', start:to - 8 * 36e5, end:to.getTime()}); }
@@ -430,7 +475,7 @@ function tap(e) {
   if (d.drop) return changeList('removeEvening', d.drop, 'Not removed. Check your connection and try again.');
   if (d.zone) return flip('areas', d.zone);
   if (d.many) return flip(d.many, d.v);
-  if (d.one) { F[d.one] = d.one === 'pain' ? Number(d.v) : d.v; if (d.one === 'adding') F.newReg = 'Most evenings'; return draw(true); }
+  if (d.one) { F[d.one] = d.one === 'pain' ? Number(d.v) : d.v; if (d.one === 'type') F.picked = true; if (d.one === 'adding') F.newReg = 'Most evenings'; return draw(true); }
   if (d.med) { const m = S.medicines.find(x => mid(x) === d.med); F.meds[d.med] ? delete F.meds[d.med] : F.meds[d.med] = m.number; return draw(true); }
   if (d.num) { F.meds[d.num] = Math.max(1, Math.min(8, F.meds[d.num] + Number(d.d))); return draw(true); }
   if (d.bring) return bringIn(F.bring);
@@ -444,7 +489,7 @@ function tap(e) {
 document.addEventListener('click', tap);
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.zone) { e.preventDefault(); tap(e); } });
 document.addEventListener('change', e => { if (e.target.id === 'file' && e.target.files[0]) { const f = e.target.files[0]; f.text().then(bringIn).catch(() => say('That file couldn\'t be read.')); e.target.value = ''; } });
-document.addEventListener('input', e => { if (e.target.dataset.in) { F[e.target.dataset.in] = e.target.value; const l = document.getElementById('length'); if (l && view === 'sleep') l.textContent = sleepLength(); if (buttons[view] && !busy) drawFoot(); } });
+document.addEventListener('input', e => { if (e.target.dataset.in) { F[e.target.dataset.in] = e.target.value; const l = document.getElementById('length'); if (l && view === 'sleep') l.textContent = sleepLength(); if (view === 'sleep' && e.target.dataset.in === 'from' && !F.picked && F.from) { const t = suggest(F.from); if (t !== F.type) { F.type = t; app.querySelectorAll('[data-one=type]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === t)); } } if (buttons[view] && !busy) drawFoot(); } });
 
 async function start(q, kept, hash) {
   const bar = document.getElementById('demo'); bar.hidden = live; if (offline) bar.textContent = 'Offline log. Saved on this phone only.';
