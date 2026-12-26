@@ -1,12 +1,15 @@
 /**
  * MIGRAINE LOG - offline log, storage
  * File:     offline.js
- * Version:  2.1
- * Released: 24 December 2026
+ * Version:  2.2
+ * Released: 26 December 2026
  *
  * Keeps entries in this browser and makes the file for the main app to bring in.
  *
  * VERSION HISTORY (newest first)
+ * 2.2  26 Dec 2026
+ *      - Headaches logged here can be changed.
+ *      - New medicines and list items are kept and brought into the sheet later.
  * 2.1  24 Dec 2026
  *      - Keeps the whole of today's check-in, so it can be changed.
  *      - Remembers the main app's address for the Send button.
@@ -29,7 +32,7 @@ window.OFFLINE = (() => {
   const store = o => localStorage.setItem(KEY, JSON.stringify(o)); // throws if full, so the page can say so
   const fail = () => { throw new Error('Nothing saved'); };
   const nice = d => new Date(d + 'T12:00').toLocaleDateString('en-NZ', {weekday: 'short', day: 'numeric', month: 'short'});
-  const NAMES = {saveHeadache: a => `Headache ${a.pain}/10`, saveDoses: a => a.items.map(m => `${m.name} ${m.number} x ${m.strength}`).join(', '), saveCheck: a => `Did it work? ${a.relief}`, saveCheckin: a => `Daily check-in for ${nice(a.date)}`, saveEvening: a => `Evening medicines for ${nice(a.date)}`, saveHealth: a => a.what || 'Note', addEvening: a => `Added to evening list: ${a.name}`, removeEvening: a => `Removed from evening list: ${a.name}`};
+  const NAMES = {saveHeadache: a => `Headache ${a.pain}/10`, saveDoses: a => a.items.map(m => `${m.name} ${m.number} x ${m.strength}`).join(', '), saveCheck: a => `Did it work? ${a.relief}`, saveCheckin: a => `Daily check-in for ${nice(a.date)}`, saveEvening: a => `Evening medicines for ${nice(a.date)}`, saveHealth: a => a.what || 'Note', addEvening: a => `Added to evening list: ${a.name}`, removeEvening: a => `Removed from evening list: ${a.name}`, addMedicine: a => `Added medicine: ${a.name} ${a.strength}`, removeMedicine: a => `Removed medicine: ${a.name} ${a.strength}`, addItem: a => `Added to ${a.list}: ${a.name}`, removeItem: a => `Removed from ${a.list}: ${a.name}`};
 
   function state() {
     const o = load(), s = o.setup, of = fn => o.log.filter(e => e.fn === fn).map(e => e.arg), now = Date.now();
@@ -40,12 +43,13 @@ window.OFFLINE = (() => {
     const ins = (s.checkinLast ? [s.checkinLast] : []).concat(of('saveCheckin')), heads = of('saveHeadache').sort((a, b) => b.time - a.time);
     return JSON.stringify({
       medicines: s.medicines, evening: s.evening, triptanNote: s.triptanNote || '', setupAt: s.at,
-      medicineDays: count(s.medicineDates, doses), triptanDays: count(s.triptanDates, doses.filter(tri)),
+      medicineDays: count(s.medicineDates, doses.filter(d => d.items.some(m => m.type !== 'Not pain relief'))), triptanDays: count(s.triptanDates, doses.filter(tri)),
       lastTriptan: triptans.length ? Math.max(...triptans.map(t => t[0])) : null, triptans24: triptans.filter(t => now - t[0] < 24 * H).reduce((n, t) => n + t[1], 0),
       eveningTaken: eve.filter(e => e.date === today()).pop() || null, eveningBefore: eve.filter(e => e.date < today()).pop() || null,
       checkin: ins.filter(c => c.date === today()).pop() || null, day: today(),
       appUrl: /^https:\/\/script\.google\.com\/[\w./-]+\/exec$/.test(s.app || '') ? s.app : '', headacheToday: heads.some(h => h.pain > 0 && ymd(h.time - 4 * H) === today()),
-      last: heads[0] || s.last || null,
+      last: heads[0] || s.last || null, items: s.items || [], recent: heads.slice(0, 15), sleep: null,
+      headacheRecent: heads.some(h => h.pain > 0 && now - h.time < 60 * H) || now - (s.last && s.last.time || 0) < 60 * H,
       checks: (s.checks || []).concat(doses.filter(d => d.reason === 'Headache').map(d => ({group: d.group, time: d.time, names: d.items.map(m => m.name)}))).filter(c => !checked.includes(c.group) && now - c.time < 36 * H && now >= c.time).sort((a, b) => b.time - a.time),
       waiting: o.log.length, auto: o.auto !== false, entries: o.log.slice().sort((a, b) => b.at - a.at).map(e => ({n: e.n, text: NAMES[e.fn](e.arg), when: new Date(e.arg.time || e.at).toLocaleString('en-NZ', {weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'})}))
     });
@@ -54,7 +58,7 @@ window.OFFLINE = (() => {
   /* Every save, undo or delete also puts a dated copy of the whole log in Downloads. */
   function call(fn, a, b, c) {
     const out = run(fn, a, b, c);
-    if ((NAMES[fn] || fn === 'undo' || fn === 'remove') && load().auto !== false) { try { save(); } catch (e) {} } // the entry is already stored
+    if ((NAMES[fn] || /^(undo|remove|editHeadache)$/.test(fn)) && load().auto !== false) { try { save(); } catch (e) {} } // the entry is already stored
     return out;
   }
   function run(fn, a, b, c) {
@@ -65,7 +69,13 @@ window.OFFLINE = (() => {
     if (fn === 'clear') { o.log = []; store(o); return 'ok'; }
     if (fn === 'undo') { o.log = o.log.filter(e => e.arg.id !== b && e.arg.group !== b); store(o); return 'ok'; }
     if (fn === 'addWeather') { const e = o.log.find(x => x.fn === 'saveHeadache' && x.arg.id === a); if (e && typeof b === 'number') { e.loc = [b, c]; store(o); } return 'ok'; }
+    if (fn === 'editHeadache') { const e = o.log.find(x => x.fn === 'saveHeadache' && x.arg.id === a.id); if (!e) return 'none'; Object.assign(e.arg, a); e.edited = Date.now(); store(o); return 'ok'; }
     if (!NAMES[fn]) fail();
+    const s = o.setup; s.items = s.items || [];
+    if (fn === 'addMedicine') s.medicines.push(a);
+    if (fn === 'removeMedicine') s.medicines = s.medicines.filter(m => m.name !== a.name || m.strength !== a.strength);
+    if (fn === 'addItem') s.items.push(a);
+    if (fn === 'removeItem') s.items = s.items.filter(i => i.list !== a.list || i.name !== a.name);
     if (fn === 'addEvening') o.setup.evening.push(a);
     if (fn === 'removeEvening') { a = {name: a}; o.setup.evening = o.setup.evening.filter(m => m.name !== a.name); }
     const key = e => e.fn === fn && ((a.id && e.arg.id === a.id) || (a.group && e.arg.group === a.group) || (/saveCheckin|saveEvening/.test(fn) && e.arg.date === a.date));

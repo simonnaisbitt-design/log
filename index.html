@@ -2,13 +2,18 @@
 <!--
   MIGRAINE LOG - offline log, page
   File:     index.html
-  Version:  2.1
-  Released: 24 December 2026
+  Version:  2.2
+  Released: 26 December 2026
 
   Works with offline.js, sw.js, app.webmanifest and icon.png.
   Holds no personal entries. Those stay in the browser on the phone.
 
   VERSION HISTORY (newest first)
+  2.2  26 Dec 2026
+       - Recent headaches screen: change a saved headache without touching its medicine or two-hour check.
+       - Add or remove medicines, and add your own items to the symptom and check-in lists.
+       - Early signs and after-effects are recorded. Touch sensitivity added.
+       - Sleep has left the daily check-in. It now comes from the sleep buttons on the phone.
   2.1  24 Dec 2026
        - Evening check-in is now two steps, and can be changed after saving.
        - Send to main app button on the Entries on this phone screen.
@@ -59,6 +64,7 @@ input,textarea{width:100%;background:var(--panel);border:1px solid var(--line);b
 .list{display:grid;gap:8px;margin:10px 0}.list button{text-align:left;display:flex;gap:12px;align-items:center;width:100%}.list i{flex:none;width:24px;height:24px;border:2px solid var(--soft);border-radius:6px;font-style:normal;line-height:20px;text-align:center}.list [aria-pressed=true]{background:var(--raise);color:var(--ink);border-color:var(--on)}.list [aria-pressed=true] i{background:var(--on);border-color:var(--on);color:var(--onink)}.list em{flex:none;margin-left:auto;font-style:normal;font-size:14px;color:var(--soft)}
 .btn{display:block;text-align:center;text-decoration:none;font-weight:600;padding:14px;border-radius:12px;background:var(--on);color:var(--onink)}
 .row [data-del]{flex:none;width:auto;margin-left:auto}
+.form{border:1px solid var(--line);margin-top:12px}.form .med span{flex:1}
 .wide{width:100%;font-weight:600}.go{background:var(--on);color:var(--onink);border-color:var(--on)}
 .back{border:0;background:none;padding:8px 12px 8px 0;color:var(--soft)}
 a{color:var(--on)}.counts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 12px}.counts div{background:var(--panel);border-radius:14px;padding:10px 14px;font-size:15px;color:var(--soft)}.counts b{display:block;font-size:28px;line-height:1.15;color:var(--ink)}
@@ -85,7 +91,9 @@ const uid = k => k + Date.now().toString(36) + Math.random().toString(36).slice(
 const ago = ms => { const h = (Date.now() - ms) / 36e5; return h < 1 ? Math.max(1, Math.round(h * 60)) + ' min ago' : h < 48 ? Math.round(h) + ' h ago' : Math.round(h / 24) + ' days ago'; };
 
 const QUALITY = ['Throbbing','Sudden sharp stabs','Dull or pressure','Burning'];
-const SYMPTOMS = ['Light sensitivity','Sound sensitivity','Smell sensitivity','Nausea','Vomiting','Worse when moving','Neck pain','Back pain','Tired','Forgetting words','Wavy lines (aura)'];
+const SYMPTOMS = ['Light sensitivity','Sound sensitivity','Smell sensitivity','Touch sensitivity','Nausea','Vomiting','Worse when moving','Neck pain','Back pain','Tired','Forgetting words','Wavy lines (aura)'];
+const EARLY = ['Yawning','Tired','Stiff neck','Food cravings','Hard to concentrate','Mood change','Thirsty or passing more urine'];
+const AFTER = ['Tired or drained','Hard to concentrate','Low mood','Unusually good mood','Sore head or neck','Dizzy'];
 const EFFECTS = ['Tired or washed out','Drowsy','Dizzy','Tingling or numbness','Weakness','Heaviness or tightness','Chest or throat symptoms','Flushing, hot or cold','Nausea','Breathless','Other'];
 const EVENTS = ['Numbness or tingling','Weakness','Trouble finding words','Vision change','Chest pain or tightness','Racing or odd heartbeat','Breathless','Dizzy','Reflux or stomach','Anxiety','Cold or flu','Other'];
 const PLACES = ['Around the ear','Cheek','Mouth or lips','Arm','Hand','Leg','Foot','Somewhere else'];
@@ -103,12 +111,26 @@ const split = s => String(s || '').split(', ').filter(Boolean);
 const niceDay = d => new Date(d + 'T12:00').toLocaleDateString('en-NZ', {weekday:'long', day:'numeric', month:'long'});
 const has = (k, v) => (F[k] || []).includes(v);
 const chips = (k, list, one) => `<div class="chips">${list.map(v => `<button type="button" data-${one ? 'one' : 'many'}="${k}" data-v="${esc(v)}" aria-pressed="${one ? F[k] === v : has(k, v)}">${esc(v)}</button>`).join('')}</div>`;
+/* Lists you can add to. The first item in each pair is the heading, also used in App settings. */
+const LISTS = {quality:['What it feels like', QUALITY], symptoms:['Symptoms', SYMPTOMS], early:['Early signs', EARLY], triggers:['Any of these today?', TRIGGERS], after:['After-effects', AFTER]};
+const added = k => (S.items || []).filter(i => i.list === LISTS[k][0]).map(i => i.name);
+const allOf = k => [...new Set([...LISTS[k][1], ...added(k), ...(F[k] || [])])]; // keeps ticked items that have since left the list
+const pick = k => `${chips(k, allOf(k))}${F.addTo === k ? `<div class="card form"><p><input data-in="newItem" aria-label="New item" placeholder="Name of the new item" maxlength="50"></p><div class="row"><button type="button" class="go" data-additem="${k}">Add</button><button type="button" data-one="addTo" data-v="">Close</button></div>${added(k).map(n => `<div class="med row"><span>${esc(n)}</span><button type="button" style="flex:none" data-dropitem="${esc(n)}" data-list="${k}" aria-label="Remove ${esc(n)}">Remove</button></div>`).join('')}</div>` : `<button type="button" class="back" data-one="addTo" data-v="${k}">+ Add${added(k).length ? ' or remove' : ''} an item</button>`}`;
+/* Medicines are told apart by name and strength */
+const mid = m => m.name + '|' + m.strength;
+const medForm = () => F.addTo !== 'med' ? '<button type="button" class="back" data-one="addTo" data-v="med">+ Add or remove a medicine</button>' : `<div class="card form"><p><input data-in="newName" aria-label="Medicine name" placeholder="Name, such as Zolmitriptan" maxlength="50"></p><p><input data-in="newDose" aria-label="Strength of one" placeholder="Strength of one, such as 5 mg" maxlength="30"></p>
+  <p class="soft">Form</p>${chips('newForm', ['Tablet','Wafer','Nasal spray','Injection','Suppository','Liquid'], 1)}<p class="soft" style="margin-top:12px">Kind. This decides how it's counted.</p>${chips('newKind', ['Triptan','Paracetamol','Anti-inflammatory','Other pain relief','Not pain relief'], 1)}
+  <p class="soft" style="margin-top:12px">Usual number taken</p>${chips('newNum', ['1','2','3'], 1)}<p></p><div class="row"><button type="button" class="go" data-addmed="1">Add medicine</button><button type="button" data-one="addTo" data-v="">Close</button></div>
+  ${S.medicines.map(m => `<div class="med row"><span>${esc(m.name)}, ${esc(m.strength)}</span><button type="button" style="flex:none" data-dropmed="${esc(mid(m))}" aria-label="${F.drop === mid(m) ? 'Tap to confirm removing' : 'Remove'} ${esc(m.name)} ${esc(m.strength)}">${F.drop === mid(m) ? 'Tap to confirm' : 'Remove'}</button></div>`).join('')}<p class="soft">Removing one keeps your past records of it.</p></div>`;
 const pain = k => `<div class="pain">${[0,1,2,3,4,5,6,7,8,9,10].map(n => `<button type="button" data-one="${k}" data-v="${n}" aria-pressed="${F[k] === n}">${n}</button>`).join('')}</div>`;
 const when = (label = 'When') => `<h2>${label}</h2>${chips('ago', ['Now','30 min ago','1 hour ago','Pick a time'], 1)}${F.ago === 'Pick a time' ? `<p style="margin-top:8px"><input type="datetime-local" data-in="at" aria-label="Date and time" value="${F.at}" max="${local(new Date())}"></p>` : ''}`;
 const whenMs = () => F.ago === 'Pick a time' ? new Date(F.at).getTime() : Date.now() - ({'30 min ago':30,'1 hour ago':60}[F.ago] || 0) * 6e4;
 const notes = `<h2>Notes</h2><textarea data-in="notes" rows="2" aria-label="Notes" placeholder="Optional"></textarea>`;
 const head = t => `<button class="back" data-go="home">‹ Home</button><h1>${t}</h1>`;
 const safety = `<div class="card alert"><strong>Get help if this is new, severe or not settling.</strong><p>Call <a href="tel:111" target="_top">111</a> for chest pain that is severe, spreading or lasts more than a few minutes, or for sudden weakness, facial droop, trouble speaking or trouble breathing.</p><p style="margin:0">Otherwise contact your doctor, or Healthline on <a href="tel:0800611116" target="_top">0800 611 116</a>, before taking another triptan.</p>${offline ? '<p style="margin:10px 0 0"><strong>No signal?</strong> Tell someone nearby straight away. For an emergency, use a locator beacon or satellite messaging if you have one.</p>' : ''}</div>`;
+const retryList = offline ? 'Your phone may be out of storage.' : 'Check your connection and try again.';
+/* "Back of head, left" has a comma in its name */
+const split2 = s => { const all = [...FRONT, ...BACK].map(z => z[0]); return all.filter(n => String(s || '').includes(n)); };
 const retry = offline ? 'Your phone may be out of storage. Your answers are still here.' : 'Check your connection and tap Save again. Your answers are still here.';
 
 /* Head map. Both views are drawn like a mirror, so your right is always on the right. */
@@ -128,10 +150,13 @@ function ticks() {
 const tickList = edit => `<div class="list">${S.evening.map(m => edit ? `<div class="row"><span>${esc(label(m))}</span><button type="button" style="width:auto" data-drop="${esc(m.name)}" aria-label="Remove ${esc(m.name)}">Remove</button></div>`
   : `<button type="button" data-many="taken" data-v="${esc(label(m))}" aria-pressed="${has('taken', label(m))}"><i>${has('taken', label(m)) ? '✓' : ''}</i>${esc(label(m))}${m.regular ? '' : '<em>sometimes</em>'}</button>`).join('')}${edit ? '' : extras().map(x => `<button type="button" data-many="taken" data-v="${esc(x)}" aria-pressed="${has('taken', x)}"><i>${has('taken', x) ? '✓' : ''}</i>${esc(x)}<em>off your list</em></button>`).join('')}</div>`;
 const addForm = () => F.adding ? `<div class="card" style="border:1px solid var(--line);margin-top:12px"><p><input data-in="newName" aria-label="Name" placeholder="Name, such as Vitamin D" maxlength="60"></p><p><input data-in="newDose" aria-label="Dose" placeholder="Dose, such as 1000 IU" maxlength="40"></p>${chips('newReg', ['Most evenings','Only sometimes'], 1)}<p></p><div class="row"><button type="button" class="go" data-add="1">Add to list</button><button type="button" data-one="adding" data-v="">Cancel</button></div></div>` : `<button type="button" class="back" data-one="adding" data-v="yes">+ Add an item</button>`;
-const mark = () => view === 'evening' ? JSON.stringify([[...(F.taken || [])].sort(), F.ago, F.at]) : JSON.stringify([F.headache, F.headache === 'Yes, it stopped' ? F.stopped : '', F.effect, F.sleep, F.quality, [...(F.triggers || [])].sort(), F.notes]);
+const mark = () => view === 'evening' ? JSON.stringify([[...(F.taken || [])].sort(), F.ago, F.at]) : JSON.stringify([F.headache, F.headache === 'Yes, it stopped' ? F.stopped : '', F.effect, [...(F.triggers || [])].sort(), [...(F.after || [])].sort(), F.notes]);
 const same = () => F.was === mark(); // nothing changed since it was last saved
 
 const medsLine = () => { const e = S.eveningTaken; return e.taken === 'None' ? 'Evening medicines: none taken' : 'Evening medicines: ' + (e.at ? 'taken at ' + clock(e.at) : 'logged'); };
+
+const hm = h => { const m = Math.round(h * 60); return `${Math.floor(m / 60)} h ${m % 60} min`; };
+const stamp = t => new Date(t).toLocaleString('en-NZ', {weekday:'short', day:'numeric', month:'short', hour:'numeric', minute:'2-digit'});
 
 const progress = () => F.progress ? `<div class="card alert">${esc(F.progress)}</div>` : '';
 
@@ -148,17 +173,22 @@ const views = {
     <button data-go="checkin">Daily check-in<span>${e ? medsLine() : 'Evening medicines: not logged yet'}</span><span>Check-in: ${S.checkin ? 'done today' + (e ? '. Tap to change' : '') : late ? 'ready when you are' : 'best in the evening'}</span></button></div>
     <div class="counts" style="margin-top:12px"><div><b>${S.medicineDays}</b>medicine days this month</div><div><b>${S.triptanDays}</b>triptan days this month</div></div>
     <div class="big">    <button data-go="health">Something else<span>Numbness, heart, stomach, illness</span></button>
+    ${S.recent.length ? '<button data-go="recent">Recent headaches<span>Add a symptom or fix a mistake</span></button>' : ''}
     ${offline ? `<button data-go="entries">Entries on this phone<span>${S.waiting} saved${S.waiting ? '. Make a file to bring them in' : ''}</span></button>` : live ? '<button data-go="transfer">Going offline<span>Set up the offline log, or bring its file in</span></button>' : ''}</div>
+    ${S.sleep ? `<p class="soft" style="margin-top:12px">Last sleep: ${hm(S.sleep.hours)}${S.sleep.quality ? ', ' + esc(S.sleep.quality) : ''}, up at ${clock(S.sleep.end)}</p>` : ''}
     ${offline ? `<p class="soft" style="margin-top:12px">${S.setupAt ? 'Your lists and counts came from the main app on ' + new Date(S.setupAt).toLocaleString('en-NZ', {day:'numeric', month:'short', hour:'numeric', minute:'2-digit'}) + '. Anything logged there since isn\'t shown here.' : 'Not set up yet. In the main app, tap Going offline, then Open the offline log.'}</p><p class="soft" id="ready"></p>` : ''}`;
   },
-  headache: () => `${head('Headache now')}<h2 style="margin-top:0">Pain, 0 to 10</h2>${pain('pain')}<p class="soft" style="margin-top:8px">5 = functioning but painful. 10 = confined to bed.</p>
-    <h2>Where</h2>${map()}<h2>What it feels like</h2>${chips('quality', QUALITY)}
-    <h2>Symptoms</h2>${S.last && S.last.symptoms ? '<p class="soft">Filled in from last time. Change anything that differs.</p>' : ''}${chips('symptoms', SYMPTOMS)}
-    ${has('symptoms', 'Forgetting words') ? safety : ''}
-    ${when()}<h2>Did it start earlier?</h2>${chips('began', ['No','I woke with it','Yes, pick a time'], 1)}${F.began && F.began !== 'No' ? `<p style="margin-top:8px"><input type="datetime-local" data-in="started" aria-label="When it started" value="${F.started}" max="${local(new Date())}"></p>` : ''}${notes}`,
+  headache: () => `${F.edit ? `<button class="back" data-go="recent">‹ Recent headaches</button><h1>Edit headache</h1><p>${stamp(F.time)}. Your medicine and two-hour check stay as they are.</p>` : head('Headache now')}<h2 style="margin-top:0">Pain, 0 to 10</h2>${pain('pain')}<p class="soft" style="margin-top:8px">5 = functioning but painful. 10 = confined to bed.</p>
+    <h2>Where</h2>${map()}<h2>What it feels like</h2>${pick('quality')}
+    <h2>Symptoms</h2>${!F.edit && S.last && S.last.symptoms ? '<p class="soft">Filled in from last time. Change anything that differs.</p>' : ''}${pick('symptoms')}
+    ${(F.symptoms || []).some(v => URGENT.test(v)) ? safety : ''}
+    <h2>Early signs, before it began</h2>${F.showEarly || (F.early || []).length ? pick('early') : '<button type="button" data-one="showEarly" data-v="yes">Add early signs</button>'}
+    ${F.edit ? '' : when()}<h2>Did it start earlier?</h2>${chips('began', ['No','I woke with it','Yes, pick a time'], 1)}${F.began && F.began !== 'No' ? `<p style="margin-top:8px"><input type="datetime-local" data-in="started" aria-label="When it started" value="${F.started}" max="${local(new Date())}"></p>` : ''}${notes}`,
+  recent: () => `${head('Recent headaches')}${S.recent.length ? `<p>Tap one to change it.</p><div class="big">${S.recent.map(h => `<button type="button" data-edit="${esc(h.id)}">${stamp(h.time)}<span>Pain ${h.pain}/10${h.symptoms ? '. ' + esc(h.symptoms) : ''}</span></button>`).join('')}</div>` : '<p>None saved yet.</p>'}
+    ${offline ? '<p class="soft" style="margin-top:12px">Only headaches logged on this page can be changed here.</p>' : '<p class="soft" style="margin-top:12px">The last 15 are shown. To change a time, edit the Headaches tab in your sheet.</p>'}`,
   medicine() {
-    const tri = S.medicines.some(m => m.type === 'Triptan' && F.meds[m.name]);
-    return `${head('Took medicine')}${S.medicines.map(m => { const n = F.meds[m.name]; return `<div class="med row"><button type="button" data-med="${esc(m.name)}" aria-pressed="${!!n}">${esc(m.name)}<br><span style="font-size:14px;font-weight:400">${esc(m.strength)}</span></button>${n ? `<div class="step"><button type="button" data-num="${esc(m.name)}" data-d="-1" aria-label="Fewer">−</button><b>${n}</b><button type="button" data-num="${esc(m.name)}" data-d="1" aria-label="More">+</button></div>` : ''}</div>`; }).join('')}
+    const tri = S.medicines.some(m => m.type === 'Triptan' && F.meds[mid(m)]);
+    return `${head('Took medicine')}${S.medicines.map(m => { const n = F.meds[mid(m)]; return `<div class="med row"><button type="button" data-med="${esc(mid(m))}" aria-pressed="${!!n}">${esc(m.name)}<br><span style="font-size:14px;font-weight:400">${esc(m.strength)}</span></button>${n ? `<div class="step"><button type="button" data-num="${esc(mid(m))}" data-d="-1" aria-label="Fewer">−</button><b>${n}</b><button type="button" data-num="${esc(mid(m))}" data-d="1" aria-label="More">+</button></div>` : ''}</div>`; }).join('')}${medForm()}
     ${tri ? `<div class="card alert" style="margin-top:14px"><strong>Before a triptan</strong><p>${S.lastTriptan ? `Last one: ${ago(S.lastTriptan)}. In the last 24 hours: ${S.triptans24} dose${S.triptans24 === 1 ? '' : 's'}.` : 'None recorded recently.'}</p>${S.triptanNote ? `<p>${esc(S.triptanNote)}</p>` : ''}<p style="margin:0">Don't mix different triptans within 24 hours without advice. These are your records, not a check that a dose is safe.</p></div>` : ''}
     <h2>Taken for</h2>${chips('reason', ['Headache','Something else'], 1)}${when('Taken')}${notes}`;
   },
@@ -177,8 +207,8 @@ const views = {
     ${F.headache === 'No' && S.headacheToday ? '<p class="soft" style="margin-top:8px">You logged a headache earlier today. Did you mean "Yes, it stopped"?</p>' : ''}
     ${F.headache === 'Yes, it stopped' ? `<h2>When did it stop?</h2><input type="datetime-local" data-in="stopped" aria-label="When it stopped" value="${F.stopped}" max="${local(new Date())}">` : ''}
     <h2>Effect on your day</h2>${chips('effect', ['Normal','About half capacity','Missed work or plans'], 1)}
-    <h2>Last night's sleep</h2><div class="row"><span>Hours slept</span><div class="step"><button type="button" data-sleep="-0.5" aria-label="Less">−</button><b>${F.sleep === '' ? '?' : F.sleep}</b><button type="button" data-sleep="0.5" aria-label="More">+</button></div></div><p></p>${chips('quality', ['Good','Fair','Poor'], 1)}
-    <h2>Any of these today?</h2><p class="soft">Tick them on good days too. That's what makes them testable.</p>${chips('triggers', TRIGGERS)}${notes}`,
+    ${F.headache === 'Yes, it stopped' || (F.headache === 'No' && S.headacheRecent) || (F.after || []).length ? `<h2>After-effects</h2><p class="soft">Since your headache stopped. Leave blank for none.</p>${pick('after')}` : ''}
+    <h2>Any of these today?</h2><p class="soft">Tick them on good days too. That's what makes them testable.</p>${pick('triggers')}${notes}`,
   transfer: () => `${head('Going offline')}<div id="progress" role="status">${progress()}</div>${F.bring ? `<div class="card alert"><strong>From your offline log</strong><p>${F.count === 1 ? '1 entry is' : F.count + ' entries are'} ready to add to your sheet.</p><button type="button" class="go wide" data-bring="1">Bring ${F.count === 1 ? 'it' : 'them'} in</button></div>` : ''}<h2 style="margin-top:0">Before you go</h2>
     ${!S.offlineUrl ? '<p>Add your offline page\'s address to <strong>Offline page link</strong> in the sheet\'s App settings tab, then reopen this page.</p>' : F.setup ? `<p>This opens the offline log and copies across your medicine lists, this month's counts and your last triptan.</p><p><a class="btn" target="_blank" rel="noopener" href="${esc(S.offlineUrl + '#setup=' + F.setup)}">Open the offline log</a></p><p class="soft">Do this just before you leave, so the counts are current.</p>` : '<p class="soft">Getting your lists…</p>'}
     <h2>When you're back</h2><p>Choose the file you made in the offline log.</p><p><input type="file" id="file" accept=".json,.txt,application/json,text/plain" aria-label="Offline log file"></p>
@@ -201,7 +231,7 @@ const buttons = {
 const go = {headache:[['Save','save'],['Save, add medicine','saveMed']], medicine:[['Save','save']], check:[['Save','save']], health:[['Save','save']]};
 
 function drawFoot() {
-  const g = buttons[view] ? buttons[view]() : go[view] || []; foot.hidden = !g.length;
+  const g = view === 'headache' && F.edit ? [['Save changes', 'save']] : buttons[view] ? buttons[view]() : go[view] || []; foot.hidden = !g.length;
   foot.firstElementChild.innerHTML = g.map(([t, k], i) => `<button class="${i ? '' : 'go'}" data-save="${k}">${t}</button>`).join('');
 }
 function draw(keep) {
@@ -217,10 +247,10 @@ function open_(v, extra) {
   if (v === 'checkin' && draft && draft.day === day()) { F = draft; draft = null; return draw(); }
   if (v === 'transfer' && S.offlineUrl) call('getSetup').then(j => { if (view === v) { F.setup = pack(j); draw(true); } }).catch(() => say('Couldn\'t get your lists. Check your connection and try again.'));
   F = Object.assign({ago:'Now', at:now, started:now, stopped:now, notes:''}, {
-    headache:{areas:[], quality:[], symptoms:split(S.last && S.last.symptoms).filter(x => SYMPTOMS.includes(x)), began:'No'},
-    medicine:{meds:{}, reason:'Headache'}, check:{effects:[], group:(S.checks[0] || {}).group},
+    headache:{areas:[], quality:[], symptoms:split(S.last && S.last.symptoms).filter(x => SYMPTOMS.includes(x) || added('symptoms').includes(x)), early:[], began:'No'},
+    medicine:{meds:{}, reason:'Headache', newForm:'Tablet', newNum:'1'}, check:{effects:[], group:(S.checks[0] || {}).group},
     evening:{day:day(), taken:ticks(), ...(e && e.at ? {ago:'Pick a time', at:local(new Date(e.at))} : {})},
-    checkin:c ? {day:day(), triggers:split(c.triggers).filter(x => x !== 'None'), sleep:c.sleep == null || c.sleep === '' ? '' : Number(c.sleep), headache:c.headache, effect:c.effect || '', quality:c.quality || '', notes:c.notes || '', stopped:c.stopped ? local(new Date(c.stopped)) : now} : {day:day(), triggers:[], sleep:'', headache:'', effect:'', quality:''}, health:{what:[]}
+    checkin:c ? {day:day(), triggers:split(c.triggers).filter(x => x !== 'None'), headache:c.headache, effect:c.effect || '', after:split(c.after), notes:c.notes || '', stopped:c.stopped ? local(new Date(c.stopped)) : now} : {day:day(), triggers:[], after:[], headache:'', effect:''}, health:{what:[]}
   }[v], extra);
   if (buttons[v]) F.was = mark();
   draw();
@@ -261,11 +291,16 @@ const join = a => (a || []).join(', ');
 
 const eveningData = time => ({date:F.day, time, taken:join(S.evening.map(label).concat(extras()).filter(x => has('taken', x))) || 'None', skipped:join(S.evening.filter(m => m.regular && !has('taken', label(m))).map(label))});
 const build = {
-  headache() { if (F.pain == null) return 'Choose a pain score first.'; const id = F.id || (F.id = uid('h')); return ['saveHeadache', {id, time:whenMs(), pain:F.pain, areas:join(F.areas), quality:join(F.quality), symptoms:join(F.symptoms), started:F.began === 'No' ? null : new Date(F.started).getTime(), notes:F.notes}, 'Headache saved', 'headache', id]; },
-  medicine() { const items = S.medicines.filter(m => F.meds[m.name]).map(m => ({...m, number:F.meds[m.name]})); if (!items.length) return 'Tap what you took first.'; const g = F.id || (F.id = uid('d')); return ['saveDoses', {group:g, time:whenMs(), items, reason:F.reason, notes:F.notes}, F.reason === 'Headache' ? (offline ? 'Medicine saved. Set a phone alarm for the 2-hour check.' : 'Medicine saved. I\'ll check in 2 hours after the dose.') : 'Medicine saved', 'doses', g]; },
+  headache() {
+    if (F.pain == null) return 'Choose a pain score first.';
+    const d = {pain:F.pain, areas:join(F.areas), quality:join(F.quality), symptoms:join(F.symptoms), early:join(F.early), started:F.began === 'No' ? null : new Date(F.started).getTime(), notes:F.notes};
+    if (F.edit) return ['editHeadache', {id:F.edit, ...d}, 'Headache updated'];
+    const id = F.id || (F.id = uid('h')); return ['saveHeadache', {id, time:whenMs(), ...d}, 'Headache saved', 'headache', id];
+  },
+  medicine() { const items = S.medicines.filter(m => F.meds[mid(m)]).map(m => ({...m, number:F.meds[mid(m)]})); if (!items.length) return 'Tap what you took first.'; const g = F.id || (F.id = uid('d')); return ['saveDoses', {group:g, time:whenMs(), items, reason:F.reason, notes:F.notes}, F.reason === 'Headache' ? (offline ? 'Medicine saved. Set a phone alarm for the 2-hour check.' : 'Medicine saved. I\'ll check in 2 hours after the dose.') : 'Medicine saved', 'doses', g]; },
   check() { if (!F.group) return 'There is no dose waiting for an answer.'; if (!F.relief) return 'Choose how well it worked.'; if (F.pain == null) { if (F.relief === 'Pain-free') F.pain = 0; else return 'Choose a pain score.'; } return ['saveCheck', {group:F.group, time:Date.now(), relief:F.relief, pain:F.pain, sideEffects:join(F.effects) || 'None', notes:F.notes}, 'Thanks, saved']; },
   evening() { return ['saveEvening', eveningData(whenMs()), 'Evening medicines saved']; },
-  checkin() { if (!F.headache) return 'Answer "Headache today?" first.'; return ['saveCheckin', {date:F.day, headache:F.headache, stopped:F.headache === 'Yes, it stopped' ? new Date(F.stopped).getTime() : null, effect:F.effect, sleep:F.sleep, quality:F.quality, triggers:join(F.triggers) || 'None', notes:F.notes}, S.eveningTaken ? 'Check-in saved' : 'Check-in saved. Evening medicines not logged yet.']; },
+  checkin() { if (!F.headache) return 'Answer "Headache today?" first.'; return ['saveCheckin', {date:F.day, headache:F.headache, stopped:F.headache === 'Yes, it stopped' ? new Date(F.stopped).getTime() : null, effect:F.effect, triggers:join(F.triggers) || 'None', after:join(F.after), notes:F.notes}, S.eveningTaken ? 'Check-in saved' : 'Check-in saved. Evening medicines not logged yet.']; },
   health() { if (!F.what.length && !F.notes) return 'Choose what happened, or write a note.'; const id = F.id || (F.id = uid('e')); return ['saveHealth', {id, time:whenMs(), what:join(F.what), places:has('what', 'Numbness or tingling') ? join(F.places) : '', side:F.side || '', onset:F.onset || '', lasted:F.lasted || '', withHeadache:F.withHeadache || '', notes:F.notes}, 'Saved', 'health', id]; }
 };
 let busy = false;
@@ -275,8 +310,8 @@ async function save(next, kind = view) {
   const t = b[1].time; if (t !== undefined && (!Number.isFinite(t) || t > Date.now() + 6e4)) return say('Check the date and time. It can\'t be in the future.');
   const btns = foot.querySelectorAll('button'); busy = true; btns.forEach(x => x.disabled = true); if (btns[0]) btns[0].textContent = 'Saving…';
   try {
-    await call(b[0], b[1]);
-    if (kind === 'headache') weather(b[4]);
+    if (await call(b[0], b[1]) === 'none') { busy = false; draw(true); return say('That headache isn\'t in the sheet any more. Nothing was changed.'); }
+    if (b[0] === 'saveHeadache') weather(b[4]);
     const relief = F.relief, pain0 = F.pain;
     if (kind === 'evening') S.eveningTaken = {at:b[1].time, taken:b[1].taken, skipped:b[1].skipped};
     if (kind === 'checkin') { S.checkin = b[1]; draft = null; }
@@ -298,7 +333,8 @@ function goHome() { draft = null; view = 'home'; F = {}; draw(); if (offline) of
 /* Changing the list keeps the answers already on the screen */
 async function changeList(fn, arg, text) {
   if (busy) return; busy = true;
-  try { await call(fn, arg); await refresh(); busy = false; if (fn === 'addEvening') { F.taken = [...(F.taken || []), label(arg)]; Object.assign(F, {adding:'', newName:'', newDose:''}); } draw(true); }
+  try { await call(fn, arg); await refresh(); busy = false; if (fn === 'addItem') { const k = F.addTo; F[k] = [...(F[k] || []), arg.name]; F.newItem = ''; } if (fn === 'addMedicine') { F.meds[mid(arg)] = arg.number; Object.assign(F, {addTo:'', newName:'', newDose:'', newKind:'', newForm:'Tablet', newNum:'1'}); } if (fn === 'removeMedicine') { delete F.meds[mid(arg)]; F.drop = ''; }
+    if (fn === 'addEvening') { F.taken = [...(F.taken || []), label(arg)]; Object.assign(F, {adding:'', newName:'', newDose:''}); } draw(true); }
   catch (e) { busy = false; say(text); }
 }
 async function undo() {
@@ -323,11 +359,30 @@ function tap(e) {
     if (S.evening.some(m => m.name.toLowerCase() === name.toLowerCase())) return say(name + ' is already on the list. To change its dose, remove it and add it again.');
     return changeList('addEvening', {name, dose, regular:F.newReg !== 'Only sometimes'}, 'Not added. Check your connection and try again.');
   }
+  if (d.edit) { const h = S.recent.find(x => x.id === d.edit); return open_('headache', {edit:h.id, time:h.time, pain:h.pain, areas:split2(h.areas), quality:split(h.quality), symptoms:split(h.symptoms), early:split(h.early), notes:h.notes || '', began:h.started ? 'Yes, pick a time' : 'No', started:local(new Date(h.started || h.time))}); }
+  const tidy = v => String(v || '').replace(/[,;|\s]+/g, ' ').trim();
+  if (d.additem) {
+    const name = tidy(F.newItem); if (!name) return say('Type a name for the new item.');
+    if (allOf(d.additem).some(x => x.toLowerCase() === name.toLowerCase())) return say(name + ' is already on the list.');
+    return changeList('addItem', {list:LISTS[d.additem][0], name}, 'Not added. ' + retryList);
+  }
+  if (d.dropitem) return changeList('removeItem', {list:LISTS[d.list][0], name:d.dropitem}, 'Not removed. ' + retryList);
+  if (d.addmed) {
+    let name = tidy(F.newName); const strength = tidy(F.newDose), form = F.newForm.toLowerCase();
+    if (!name || !strength) return say('Type the name and the strength of one.');
+    if (!F.newKind) return say('Choose what kind of medicine it is.');
+    if (/triptan|rizamelt/i.test(name) && F.newKind !== 'Triptan') return say('That looks like a triptan. Choose Triptan, so it\'s counted as one.');
+    if ((form !== 'tablet' || F.newKind === 'Triptan') && !name.toLowerCase().includes(form)) name += ' ' + form;
+    const m = {name, strength, number:Number(F.newNum) || 1, type:F.newKind};
+    if (S.medicines.some(x => mid(x).toLowerCase() === mid(m).toLowerCase())) return say(name + ' ' + strength + ' is already on the list.');
+    return changeList('addMedicine', m, 'Not added. ' + retryList);
+  }
+  if (d.dropmed) { if (F.drop !== d.dropmed) { F.drop = d.dropmed; return draw(true); } const m = S.medicines.find(x => mid(x) === d.dropmed); return changeList('removeMedicine', {name:m.name, strength:m.strength}, 'Not removed. ' + retryList); }
   if (d.drop) return changeList('removeEvening', d.drop, 'Not removed. Check your connection and try again.');
   if (d.zone) return flip('areas', d.zone);
   if (d.many) return flip(d.many, d.v);
   if (d.one) { F[d.one] = d.one === 'pain' ? Number(d.v) : d.v; if (d.one === 'adding') F.newReg = 'Most evenings'; return draw(true); }
-  if (d.med) { const m = S.medicines.find(x => x.name === d.med); F.meds[d.med] ? delete F.meds[d.med] : F.meds[d.med] = m.number; return draw(true); }
+  if (d.med) { const m = S.medicines.find(x => mid(x) === d.med); F.meds[d.med] ? delete F.meds[d.med] : F.meds[d.med] = m.number; return draw(true); }
   if (d.num) { F.meds[d.num] = Math.max(1, Math.min(8, F.meds[d.num] + Number(d.d))); return draw(true); }
   if (d.bring) return bringIn(F.bring);
   if (d.import) return bringIn(F.paste || '');
@@ -336,7 +391,6 @@ function tap(e) {
   if (d.copy) { F.text = offline.text(); draw(true); const t = app.querySelector('textarea[readonly]'); t.select(); return navigator.clipboard ? navigator.clipboard.writeText(F.text).then(() => say('Copied. Paste it into a note or email as well, to be safe.')).catch(() => say('Select the text below and copy it.')) : say('Select the text below and copy it.'); }
   if (d.del) { if (F.del !== d.del) { F.del = d.del; return draw(true); } F.del = ''; return call('remove', Number(d.del)).then(refresh).then(() => draw(true)); }
   if (d.clear) { if (!F.clear) { F.clear = 1; return draw(true); } F = {}; return call('clear').then(refresh).then(() => draw()); }
-  if (d.sleep) { F.sleep = F.sleep === '' ? 7 : Math.max(0, Math.min(16, F.sleep + Number(d.sleep))); return draw(true); }
 }
 document.addEventListener('click', tap);
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.zone) { e.preventDefault(); tap(e); } });
