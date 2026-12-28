@@ -1,12 +1,14 @@
 /**
  * MIGRAINE LOG - offline log, storage
  * File:     offline.js
- * Version:  2.4
- * Released: 27 December 2026
+ * Version:  2.6
+ * Released: 29 December 2026
  *
  * Keeps entries in this browser and makes the file for the main app to bring in.
  *
  * VERSION HISTORY (newest first)
+ * 2.6  29 Dec 2026
+ *      - Works out the last two days' check-ins, so one can be finished late.
  * 2.4  27 Dec 2026
  *      - Kinds of sleep and the MIDAS answers are kept here and brought into the sheet later.
  * 2.3  27 Dec 2026
@@ -61,8 +63,15 @@ window.OFFLINE = (() => {
     const eve = (s.eveningLast ? [s.eveningLast] : []).concat(of('saveEvening').map(e => ({date: e.date, at: e.time, taken: e.taken, skipped: e.skipped}))).sort((a, b) => a.date < b.date ? -1 : 1);
     const slept = of('saveSleep').sort((a, b) => b.end - a.end)[0];
     const ins = (s.checkinLast ? [s.checkinLast] : []).concat(of('saveCheckin')), heads = of('saveHeadache').sort((a, b) => b.time - a.time);
+    /* The two days before today, for finishing a check-in late. It stays open until 36 hours after 8 pm. */
+    const past = [1, 2].map(n => {
+      const d = ymd(Date.now() - 4 * H - n * 24 * H), was = (s.past || []).find(p => p.day === d) || {}, from = new Date(d + 'T20:00').getTime();
+      const p = {day: d, eveningTaken: eve.filter(e => e.date === d).pop() || was.eveningTaken || null, eveningBefore: eve.filter(e => e.date < d).pop() || was.eveningBefore || null, checkin: ins.filter(c => c.date === d).pop() || was.checkin || null,
+        headacheToday: heads.some(h => h.pain > 0 && ymd(h.time - 4 * H) === d) || !!was.headacheToday, headacheRecent: heads.some(h => h.pain > 0 && from + 8 * H > h.time && from + 8 * H - h.time < 60 * H) || !!was.headacheRecent};
+      return {...p, open: !!s.at && now < from + 36 * H && !(p.eveningTaken && p.checkin)};
+    });
     return JSON.stringify({
-      medicines: s.medicines, evening: s.evening, triptanNote: s.triptanNote || '', setupAt: s.at,
+      past, medicines: s.medicines, evening: s.evening, triptanNote: s.triptanNote || '', setupAt: s.at,
       medicineDays: count(s.medicineDates, doses.filter(d => d.items.some(m => m.type !== 'Not pain relief'))), triptanDays: count(s.triptanDates, doses.filter(tri)),
       lastTriptan: triptans.length ? Math.max(...triptans.map(t => t[0])) : null, triptans24: triptans.filter(t => now - t[0] < 24 * H).reduce((n, t) => n + t[1], 0),
       eveningTaken: eve.filter(e => e.date === today()).pop() || null, eveningBefore: eve.filter(e => e.date < today()).pop() || null,

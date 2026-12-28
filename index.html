@@ -2,13 +2,16 @@
 <!--
   MIGRAINE LOG - offline log, page
   File:     index.html
-  Version:  2.4
-  Released: 27 December 2026
+  Version:  2.6
+  Released: 29 December 2026
 
   Works with offline.js, sw.js, app.webmanifest and icon.png.
   Holds no personal entries. Those stay in the browser on the phone.
 
   VERSION HISTORY (newest first)
+  2.6  29 Dec 2026
+       - The evening check-in can be finished up to 36 hours after its reminder. It's saved to the day it was for.
+       - The home screen shows a check-in that still needs finishing.
   2.4  27 Dec 2026
        - When you get up, choose night sleep, nap or in bed with a headache. The app suggests one from the start time.
        - On headache days the check-in asks about work, household jobs, and family or social plans.
@@ -118,6 +121,8 @@ const call = (fn, ...a) => live
   : new Promise(ok => setTimeout(() => ok(demo[fn] ? demo[fn](...a) : 'ok'), 150));
 
 let S = null, F = {}, view = 'home', done = null, draft = null; // draft: check-in answers kept while you go back to step 1
+let D = null; // an earlier day's record, while you finish that day's check-in. Otherwise the check-in is for today.
+const cur = () => D || S, curDay = () => D ? D.day : day();
 const split = s => String(s || '').split(', ').filter(Boolean);
 const niceDay = d => new Date(d + 'T12:00').toLocaleDateString('en-NZ', {weekday:'long', day:'numeric', month:'long'});
 const has = (k, v) => (F[k] || []).includes(v);
@@ -153,10 +158,10 @@ const map = () => `<div class="heads"><div><svg viewBox="26 16 148 196">${zones(
 /* Daily check-in, step 1: evening medicines. Step 2 is the check-in itself. Each step has its own save. */
 const label = m => m.name + (m.dose ? ' ' + m.dose : '');
 /* Anything already recorded today that has since left the list. Shown so that an edit can't lose it. */
-const extras = () => S.eveningTaken ? split(S.eveningTaken.taken).filter(x => x !== 'None' && !S.evening.some(m => x === label(m) || x === m.name || x.startsWith(m.name + ' '))) : [];
+const extras = () => cur().eveningTaken ? split(cur().eveningTaken.taken).filter(x => x !== 'None' && !S.evening.some(m => x === label(m) || x === m.name || x.startsWith(m.name + ' '))) : [];
 function ticks() {
-  const b = S.eveningTaken || S.eveningBefore, inList = (t, m) => String(t || '').split(', ').some(x => x === label(m) || x === m.name || x.startsWith(m.name + ' '));
-  return S.evening.filter(m => b && inList(b.taken, m) ? true : b && inList(b.skipped, m) ? false : m.regular && (!b || !S.eveningTaken)).map(label).concat(extras());
+  const b = cur().eveningTaken || cur().eveningBefore, inList = (t, m) => String(t || '').split(', ').some(x => x === label(m) || x === m.name || x.startsWith(m.name + ' '));
+  return S.evening.filter(m => b && inList(b.taken, m) ? true : b && inList(b.skipped, m) ? false : m.regular && (!b || !cur().eveningTaken)).map(label).concat(extras());
 }
 const tickList = edit => `<div class="list">${S.evening.map(m => edit ? `<div class="row"><span>${esc(label(m))}</span><button type="button" style="width:auto" data-drop="${esc(m.name)}" aria-label="Remove ${esc(m.name)}">Remove</button></div>`
   : `<button type="button" data-many="taken" data-v="${esc(label(m))}" aria-pressed="${has('taken', label(m))}"><i>${has('taken', label(m)) ? '✓' : ''}</i>${esc(label(m))}${m.regular ? '' : '<em>sometimes</em>'}</button>`).join('')}${edit ? '' : extras().map(x => `<button type="button" data-many="taken" data-v="${esc(x)}" aria-pressed="${has('taken', x)}"><i>${has('taken', x) ? '✓' : ''}</i>${esc(x)}<em>off your list</em></button>`).join('')}</div>`;
@@ -177,10 +182,11 @@ const effectOf = () => { const a = IMPACT.map(([k]) => F[k]); return a.includes(
 const suggest = text => { const h = new Date(text).getHours(); return h >= 7 && h < 19 ? 'Nap' : 'Night sleep'; };
 const sleepWord = t => t === 'Nap' ? 'nap' : t === BED ? 'time in bed' : 'sleep';
 
+const lateNote = () => D ? '<div class="card alert">This is for an earlier day, not today.</div>' : '';
 const mark = () => view === 'evening' ? JSON.stringify([[...(F.taken || [])].sort(), F.ago, F.at]) : JSON.stringify([F.headache, F.headache === 'Yes, it stopped' ? F.stopped : '', F.effect, F.work, F.home, F.family, [...(F.triggers || [])].sort(), [...(F.after || [])].sort(), F.notes]);
 const same = () => F.was === mark(); // nothing changed since it was last saved
 
-const medsLine = () => { const e = S.eveningTaken; return e.taken === 'None' ? 'Evening medicines: none taken' : 'Evening medicines: ' + (e.at ? 'taken at ' + clock(e.at) : 'logged'); };
+const medsLine = () => { const e = cur().eveningTaken; return e.taken === 'None' ? 'Evening medicines: none taken' : 'Evening medicines: ' + (e.at ? 'taken at ' + clock(e.at) : 'logged'); };
 
 const hm = h => { const m = Math.round(h * 60); return `${Math.floor(m / 60)} h ${m % 60} min`; };
 const stamp = t => new Date(t).toLocaleString('en-NZ', {weekday:'short', day:'numeric', month:'short', hour:'numeric', minute:'2-digit'});
@@ -200,6 +206,7 @@ const views = {
     ${done && done.id ? `<p><button data-undo="1">Undo</button></p>` : ''}
     ${!c ? '' : Date.now() - c.time > 105 * 6e4 ? `<div class="card alert"><strong>Did it work?</strong><p>${esc(c.names.join(' and '))}, ${clock(c.time)}</p><button data-check="${esc(c.group)}">Answer now</button></div>` : `<p class="soft">Two-hour check due at ${clock(c.time + 72e5)}.</p>`}
     ${S.asleep ? `<div class="card"><strong>Sleep timer is on</strong><p>Started ${stamp(S.asleep.start)}</p><button class="go wide" data-wake="1">I'm awake</button></div>` : ''}
+    ${(S.past || []).filter(p => p.open).map(p => `<div class="card alert"><strong>Check-in to finish</strong><p>${niceDay(p.day)}</p><button data-past="${p.day}">Finish it now</button></div>`).join('')}
     <div class="big"><button class="main" data-go="headache">Headache now<span>Pain, place and symptoms</span></button>
     <button data-go="medicine">Took medicine<span>${S.lastTriptan ? 'Last triptan ' + ago(S.lastTriptan) : 'Pain relief and triptans'}</span></button>
     <button data-go="checkin">Daily check-in<span>${e ? medsLine() : 'Evening medicines: not logged yet'}</span><span>Check-in: ${S.checkin ? 'done today' + (e ? '. Tap to change' : '') : late ? 'ready when you are' : 'best in the evening'}</span></button>
@@ -250,17 +257,17 @@ const views = {
     ${chips('relief', ['Pain-free','Some relief','No change','Worse'], 1)}<h2>Pain now, 0 to 10</h2>${pain('pain')}
     <h2>Any side effects?</h2>${chips('effects', EFFECTS)}<p class="soft" style="margin-top:8px">Leave blank for none.</p>${(F.effects || []).some(v => URGENT.test(v)) ? safety : ''}${notes}`;
   },
-  evening: () => `${head('Evening medicines')}<p class="soft">Step 1 of 2. ${niceDay(F.day)}</p>${S.eveningTaken ? `<div class="card">Already saved${S.eveningTaken.at ? ', taken at ' + clock(S.eveningTaken.at) : ''}. Change anything that's different.</div>` : `<p>${S.eveningBefore ? 'Ticked to match last time. ' : ''}Tick only what you've taken.</p>`}
+  evening: () => `${head('Evening medicines')}<p class="soft">Step 1 of 2. ${niceDay(F.day)}</p>${lateNote()}${cur().eveningTaken ? `<div class="card">Already saved${cur().eveningTaken.at ? ', taken at ' + clock(cur().eveningTaken.at) : ''}. Change anything that's different.</div>` : `<p>${cur().eveningBefore ? 'Ticked to match last time. ' : ''}Tick only what you've taken.</p>`}
     ${F.edit === 'yes' ? `${tickList(true)}<p class="soft">Removing an item keeps your past records of it.</p><button type="button" data-one="edit" data-v="">Done removing</button>`
-    : `${tickList()}${addForm()} <button type="button" class="back" data-one="edit" data-v="yes">Remove an item</button>${when('Taken')}`}
+    : `${tickList()}${addForm()} <button type="button" class="back" data-one="edit" data-v="yes">Remove an item</button>${D ? `<h2>Taken</h2><input type="datetime-local" data-in="at" aria-label="When you took them" value="${F.at}" max="${local(new Date())}"><p class="soft" style="margin-top:8px">8:30 pm is only a guess. Change it if you remember.</p>` : when('Taken')}`}
     <p class="soft" style="margin-top:14px">Not sure if you took them? Don't take them again to be safe. Ask a pharmacist.</p>`,
-  checkin: () => `<button class="back" data-go="evening">‹ Evening medicines</button><h1>Daily check-in</h1><p class="soft">Step 2 of 2. ${niceDay(F.day)}</p>
-    ${S.eveningTaken ? `<p>${medsLine()}.</p>` : '<div class="card alert">Evening medicines aren\'t logged yet. Tap ‹ Evening medicines above when you\'ve taken them.</div>'}${S.checkin ? '<div class="card">Already saved. Change anything that\'s different.</div>' : ''}<h2>Headache today?</h2>${chips('headache', ['No','Yes, it stopped','Yes, still going'], 1)}
-    ${F.headache === 'No' && S.headacheToday ? '<p class="soft" style="margin-top:8px">You logged a headache earlier today. Did you mean "Yes, it stopped"?</p>' : ''}
+  checkin: () => `<button class="back" data-go="evening">‹ Evening medicines</button><h1>Daily check-in</h1><p class="soft">Step 2 of 2. ${niceDay(F.day)}</p>${lateNote()}
+    ${cur().eveningTaken ? `<p>${medsLine()}.</p>` : '<div class="card alert">Evening medicines aren\'t logged yet. Tap ‹ Evening medicines above when you\'ve taken them.</div>'}${cur().checkin ? '<div class="card">Already saved. Change anything that\'s different.</div>' : ''}<h2>${D ? 'Headache that day?' : 'Headache today?'}</h2>${chips('headache', ['No','Yes, it stopped','Yes, still going'], 1)}
+    ${F.headache === 'No' && cur().headacheToday ? '<p class="soft" style="margin-top:8px">You logged a headache that day. Did you mean "Yes, it stopped"?</p>' : ''}
     ${F.headache === 'Yes, it stopped' ? `<h2>When did it stop?</h2><input type="datetime-local" data-in="stopped" aria-label="When it stopped" value="${F.stopped}" max="${local(new Date())}">` : ''}
     ${/^Yes/.test(F.headache) ? '<h2>Effect on your day</h2>' + impactAsk() : `<h2>Effect on your day</h2>${chips('effect', ['Normal','About half capacity','Missed work or plans'], 1)}`}
-    ${F.headache === 'Yes, it stopped' || (F.headache === 'No' && S.headacheRecent) || (F.after || []).length ? `<h2>After-effects</h2><p class="soft">Since your headache stopped. Leave blank for none.</p>${pick('after')}` : ''}
-    <h2>Any of these today?</h2><p class="soft">Tick them on good days too. That's what makes them testable.</p>${pick('triggers')}${notes}`,
+    ${F.headache === 'Yes, it stopped' || (F.headache === 'No' && cur().headacheRecent) || (F.after || []).length ? `<h2>After-effects</h2><p class="soft">Since your headache stopped. Leave blank for none.</p>${pick('after')}` : ''}
+    <h2>${D ? 'Any of these that day?' : 'Any of these today?'}</h2><p class="soft">Tick them on good days too. That's what makes them testable.</p>${pick('triggers')}${notes}`,
   transfer: () => `${head('Going offline')}<div id="progress" role="status">${progress()}</div>${F.bring ? `<div class="card alert"><strong>From your offline log</strong><p>${F.count === 1 ? '1 entry is' : F.count + ' entries are'} ready to add to your sheet.</p><button type="button" class="go wide" data-bring="1">Bring ${F.count === 1 ? 'it' : 'them'} in</button></div>` : ''}<h2 style="margin-top:0">Before you go</h2>
     ${!S.offlineUrl ? '<p>Add your offline page\'s address to <strong>Offline page link</strong> in the sheet\'s App settings tab, then reopen this page.</p>' : F.setup ? `<p>This opens the offline log and copies across your medicine lists, this month's counts and your last triptan.</p><p><a class="btn" target="_blank" rel="noopener" href="${esc(S.offlineUrl + '#setup=' + F.setup)}">Open the offline log</a></p><p class="soft">Do this just before you leave, so the counts are current.</p>` : '<p class="soft">Getting your lists…</p>'}
     <h2>When you're back</h2><p>Choose the file you made in the offline log.</p><p><input type="file" id="file" accept=".json,.txt,application/json,text/plain" aria-label="Offline log file"></p>
@@ -277,9 +284,9 @@ const views = {
 };
 /* Evening and check-in buttons depend on what's already saved */
 const buttons = {
-  evening: () => F.edit === 'yes' ? [] : [[S.eveningTaken && same() ? 'Next: check-in' : (F.taken || []).length ? 'Save and continue' : 'None taken, continue', 'save'], ...(S.eveningTaken ? [] : [['Skip for now', 'skip']])],
+  evening: () => F.edit === 'yes' ? [] : [[cur().eveningTaken && same() ? 'Next: check-in' : (F.taken || []).length ? 'Save and continue' : 'None taken, continue', 'save'], ...(cur().eveningTaken ? [] : [['Skip for now', 'skip']])],
   impact: () => [['Save', 'save'], ['Skip', 'skipDay']],
-  checkin: () => [[!S.checkin ? 'Save check-in' : same() ? 'Done' : 'Save changes', 'save']]
+  checkin: () => [[!cur().checkin ? 'Save check-in' : same() ? 'Done' : 'Save changes', 'save']]
 };
 const go = {headache:[['Save','save'],['Save, add medicine','saveMed']], medicine:[['Save','save']], check:[['Save','save']], health:[['Save','save']], sleep:[['Save','save']]};
 
@@ -295,27 +302,31 @@ function draw(keep) {
   scrollTo(0, keep ? y : 0);
 }
 function open_(v, extra) {
-  const now = local(new Date()), e = S.eveningTaken, c = S.checkin;
+  const now = local(new Date()), e = cur().eveningTaken, c = cur().checkin;
+  if (!/^(evening|checkin)$/.test(v)) D = null;
   view = v; if (v !== 'home') done = null;
-  const im = impactDay(day()) || {};
-  if (v === 'checkin' && draft && draft.day === day()) { F = draft; draft = null; return draw(); }
+  const late = D ? D.day + 'T20:00' : now; // a starting point for an earlier day
+  const im = impactDay(curDay()) || {};
+  if (v === 'checkin' && draft && draft.day === curDay()) { F = draft; draft = null; return draw(); }
   if (v === 'transfer' && S.offlineUrl) call('getSetup').then(j => { if (view === v) { F.setup = pack(j); draw(true); } }).catch(() => say('Couldn\'t get your lists. Check your connection and try again.'));
   F = Object.assign({ago:'Now', at:now, started:now, stopped:now, notes:''}, {
     headache:{areas:[], quality:[], symptoms:split(S.last && S.last.symptoms).filter(x => SYMPTOMS.includes(x) || added('symptoms').includes(x)), early:[], began:'No'},
     medicine:{meds:{}, reason:'Headache', newForm:'Tablet', newNum:'1'}, check:{effects:[], group:(S.checks[0] || {}).group},
-    evening:{day:day(), taken:ticks(), ...(e && e.at ? {ago:'Pick a time', at:local(new Date(e.at))} : {})},
-    checkin:c ? {day:day(), triggers:split(c.triggers).filter(x => x !== 'None'), headache:c.headache, effect:c.effect || '', work:im.work, home:im.home, family:im.family, after:split(c.after), notes:c.notes || '', stopped:c.stopped ? local(new Date(c.stopped)) : now} : {day:day(), triggers:[], after:[], headache:'', effect:'', work:im.work, home:im.home, family:im.family}, health:{what:[]}, sleep:{slept:''}
+    evening:{day:curDay(), taken:ticks(), ...(e && e.at ? {ago:'Pick a time', at:local(new Date(e.at))} : D ? {ago:'Pick a time', at:D.day + 'T20:30'} : {})},
+    checkin:c ? {day:curDay(), triggers:split(c.triggers).filter(x => x !== 'None'), headache:c.headache, effect:c.effect || '', work:im.work, home:im.home, family:im.family, after:split(c.after), notes:c.notes || '', stopped:c.stopped ? local(new Date(c.stopped)) : late} : {day:curDay(), stopped:late, triggers:[], after:[], headache:'', effect:'', work:im.work, home:im.home, family:im.family}, health:{what:[]}, sleep:{slept:''}
   }[v], extra);
   if (buttons[v]) F.was = mark();
   draw();
 }
 /* Opens the first step that still needs an answer, or step 1 when both are saved. Fetches again if the page was left open from another day. */
-async function openEvening() {
-  if (busy) return;
+async function openEvening(date) {
+  if (busy) return; D = null;
   if (S.day !== day()) { busy = true; try { await refresh(); } catch (e) { busy = false; return say('Can\'t reach your sheet. Check your connection and try again.'); } busy = false; }
-  draft = null; open_(S.eveningTaken && !S.checkin ? 'checkin' : 'evening');
+  draft = null;
+  if (date && date !== S.day) { D = (S.past || []).find(p => p.day === date) || null; if (!D) { done = {text:'That check-in has closed'}; return goHome(); } }
+  open_(cur().eveningTaken && !cur().checkin ? 'checkin' : 'evening');
 }
-async function refresh() { S = JSON.parse(await call('getState')); }
+async function refresh() { S = JSON.parse(await call('getState')); if (D) D = (S.past || []).find(p => p.day === D.day) || D; }
 function say(t) { app.querySelectorAll('.msg').forEach(n => n.remove()); const d = document.createElement('div'); d.className = 'card alert msg'; d.setAttribute('role', 'alert'); d.textContent = t; app.prepend(d); scrollTo(0, 0); }
 const pack = t => btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unpack = t => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), x => x.charCodeAt(0)));
@@ -354,7 +365,7 @@ const build = {
   medicine() { const items = S.medicines.filter(m => F.meds[mid(m)]).map(m => ({...m, number:F.meds[mid(m)]})); if (!items.length) return 'Tap what you took first.'; const g = F.id || (F.id = uid('d')); return ['saveDoses', {group:g, time:whenMs(), items, reason:F.reason, notes:F.notes}, F.reason === 'Headache' ? (offline ? 'Medicine saved. Set a phone alarm for the 2-hour check.' : 'Medicine saved. I\'ll check in 2 hours after the dose.') : 'Medicine saved', 'doses', g]; },
   check() { if (!F.group) return 'There is no dose waiting for an answer.'; if (!F.relief) return 'Choose how well it worked.'; if (F.pain == null) { if (F.relief === 'Pain-free') F.pain = 0; else return 'Choose a pain score.'; } return ['saveCheck', {group:F.group, time:Date.now(), relief:F.relief, pain:F.pain, sideEffects:join(F.effects) || 'None', notes:F.notes}, 'Thanks, saved']; },
   evening() { return ['saveEvening', eveningData(whenMs()), 'Evening medicines saved']; },
-  checkin() { if (!F.headache) return 'Answer "Headache today?" first.'; return ['saveCheckin', {date:F.day, headache:F.headache, stopped:F.headache === 'Yes, it stopped' ? new Date(F.stopped).getTime() : null, ...(/^Yes/.test(F.headache) ? {effect:effectOf(), work:F.work || '', home:F.home || '', family:F.family || ''} : {effect:F.effect, work:'', home:'', family:''}), triggers:join(F.triggers) || 'None', after:join(F.after), notes:F.notes}, S.eveningTaken ? 'Check-in saved' : 'Check-in saved. Evening medicines not logged yet.']; },
+  checkin() { if (!F.headache) return 'Say whether you had a headache first.'; return ['saveCheckin', {date:F.day, headache:F.headache, stopped:F.headache === 'Yes, it stopped' ? new Date(F.stopped).getTime() : null, ...(/^Yes/.test(F.headache) ? {effect:effectOf(), work:F.work || '', home:F.home || '', family:F.family || ''} : {effect:F.effect, work:'', home:'', family:''}), triggers:join(F.triggers) || 'None', after:join(F.after), notes:F.notes}, cur().eveningTaken ? 'Check-in saved' : 'Check-in saved. Evening medicines not logged yet.']; },
   sleep() {
     const start = exact(F.from, F.fromMs), end = exact(F.to, F.toMs);
     const bed = F.type === BED;
@@ -381,8 +392,8 @@ async function save(next, kind = view) {
     if (kind === 'impact') { busy = false; S.impact = S.impact.filter(d => d.date !== F.date).concat({pain:F.pain, ...b[1]}); if (offline) { offline.keep(); refresh().catch(() => {}); } return nextDay(); } // no reload, so a run of days is quick
     if (b[0] === 'saveHeadache') weather(b[4]);
     const relief = F.relief, pain0 = F.pain;
-    if (kind === 'evening') S.eveningTaken = {at:b[1].time, taken:b[1].taken, skipped:b[1].skipped};
-    if (kind === 'checkin') { S.checkin = b[1]; draft = null; }
+    if (kind === 'evening') cur().eveningTaken = {at:b[1].time, taken:b[1].taken, skipped:b[1].skipped};
+    if (kind === 'checkin') { cur().checkin = b[1]; draft = null; }
     try { await refresh(); } catch (e) {}
     busy = false; done = {text:b[2], kind:b[3], id:b[4]}; if (offline) offline.keep();
     if (next === 'medicine') open_('medicine');
@@ -397,7 +408,7 @@ function weather(id) {
   if (!navigator.geolocation) return send(null, null);
   navigator.geolocation.getCurrentPosition(p => send(Math.round(p.coords.latitude * 10) / 10, Math.round(p.coords.longitude * 10) / 10), () => send(null, null), offline ? {timeout:60000, maximumAge:36e5, enableHighAccuracy:true} : {timeout:8000, maximumAge:36e5});
 }
-function goHome() { draft = null; view = 'home'; F = {}; draw(); if (offline) offline.check(); }
+function goHome() { draft = null; D = null; view = 'home'; F = {}; draw(); if (offline) offline.check(); }
 /* One tap at bedtime. The time is when you tapped, however long saving takes. */
 async function startSleep(btn) {
   if (busy) return; busy = true; btn.disabled = true; btn.firstChild.textContent = 'Saving…';
@@ -436,13 +447,14 @@ function tap(e) {
   if (d.go) return d.go === 'home' ? (done = null, goHome()) : d.go === 'checkin' ? openEvening() : open_(d.go);
   if (d.save === 'skip') return open_('checkin');
   if (d.save === 'skipDay') return nextDay();
-  if (d.save && view === 'evening' && S.eveningTaken && same()) return open_('checkin');
-  if (d.save && view === 'checkin' && S.checkin && same()) { done = null; return goHome(); }
+  if (d.save && view === 'evening' && cur().eveningTaken && same()) return open_('checkin');
+  if (d.save && view === 'checkin' && cur().checkin && same()) { done = null; return goHome(); }
   if (d.check) return open_('check', {group:d.check});
   if (d.save) return save(d.save === 'saveMed' ? 'medicine' : '');
   if (d.undo) return undo();
   if (d.sleep) return startSleep(b);
   if (d.impact) return openDay(impactDay(d.impact));
+  if (d.past) return openEvening(d.past);
   if (d.wake) return sleepForm('wake', {...S.asleep, end:Date.now()});
   if (d.lastsleep) return sleepForm('edit', S.sleep);
   if (d.addsleep) { const to = new Date(); to.setSeconds(0, 0); if (to.getHours() >= 7) to.setHours(7, 0); return sleepForm('add', {id:'s' + Math.floor(Date.now() / 1000) + 'p', start:to - 8 * 36e5, end:to.getTime()}); }
@@ -494,10 +506,10 @@ document.addEventListener('input', e => { if (e.target.dataset.in) { F[e.target.
 async function start(q, kept, hash) {
   const bar = document.getElementById('demo'); bar.hidden = live; if (offline) bar.textContent = 'Offline log. Saved on this phone only.';
   try { await refresh(); } catch (e) { app.innerHTML = '<h1>Can\'t reach your sheet</h1><p>Check your connection, then reload this page.</p>'; return; }
-  if (kept && views[kept.view]) { view = kept.view; F = kept.F; return draw(); }
+  if (kept && views[kept.view] && !/evening|checkin/.test(kept.view)) { view = kept.view; F = kept.F; return draw(); }
   if (arrived(hash)) return;
   if (q.page === 'check') return S.checks.some(c => c.group === q.group) || (!q.group && S.checks.length) ? open_('check', q.group ? {group:q.group} : {}) : (done = {text:'That dose is already answered'}, goHome());
-  if (q.page === 'evening') return openEvening();
+  if (q.page === 'evening') return openEvening(/^\d{4}-\d\d-\d\d$/.test(q.date || '') ? q.date : '');
   goHome();
 }
 if (live) google.script.url.getLocation(l => start(l.parameter || {}, null, l.hash));
