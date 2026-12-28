@@ -1,12 +1,14 @@
 /**
  * MIGRAINE LOG - offline log, storage
  * File:     offline.js
- * Version:  2.6
+ * Version:  2.7
  * Released: 29 December 2026
  *
  * Keeps entries in this browser and makes the file for the main app to bring in.
  *
  * VERSION HISTORY (newest first)
+ * 2.7  29 Dec 2026
+ *      - Dismissed reminders are kept here and brought into the main app later.
  * 2.6  29 Dec 2026
  *      - Works out the last two days' check-ins, so one can be finished late.
  * 2.4  27 Dec 2026
@@ -39,7 +41,7 @@ window.OFFLINE = (() => {
   const fail = () => { throw new Error('Nothing saved'); };
   const nice = d => new Date(d + 'T12:00').toLocaleDateString('en-NZ', {weekday: 'short', day: 'numeric', month: 'short'});
   const span = a => { const m = Math.round((a.end - a.start) / 6e4); return `${Math.floor(m / 60)} h ${m % 60} min`; };
-  const NAMES = {saveSleep: a => `${a.type || 'Sleep'}, ${span(a)}${a.quality ? ', ' + a.quality : ''}`, saveImpact: a => `Effect of headache, ${nice(a.date)}`, saveHeadache: a => `Headache ${a.pain}/10`, saveDoses: a => a.items.map(m => `${m.name} ${m.number} x ${m.strength}`).join(', '), saveCheck: a => `Did it work? ${a.relief}`, saveCheckin: a => `Daily check-in for ${nice(a.date)}`, saveEvening: a => `Evening medicines for ${nice(a.date)}`, saveHealth: a => a.what || 'Note', addEvening: a => `Added to evening list: ${a.name}`, removeEvening: a => `Removed from evening list: ${a.name}`, addMedicine: a => `Added medicine: ${a.name} ${a.strength}`, removeMedicine: a => `Removed medicine: ${a.name} ${a.strength}`, addItem: a => `Added to ${a.list}: ${a.name}`, removeItem: a => `Removed from ${a.list}: ${a.name}`};
+  const NAMES = {dismiss: a => a.kind === 'check' ? 'Dismissed a two-hour check' : `Dismissed the check-in for ${nice(a.key)}`, saveSleep: a => `${a.type || 'Sleep'}, ${span(a)}${a.quality ? ', ' + a.quality : ''}`, saveImpact: a => `Effect of headache, ${nice(a.date)}`, saveHeadache: a => `Headache ${a.pain}/10`, saveDoses: a => a.items.map(m => `${m.name} ${m.number} x ${m.strength}`).join(', '), saveCheck: a => `Did it work? ${a.relief}`, saveCheckin: a => `Daily check-in for ${nice(a.date)}`, saveEvening: a => `Evening medicines for ${nice(a.date)}`, saveHealth: a => a.what || 'Note', addEvening: a => `Added to evening list: ${a.name}`, removeEvening: a => `Removed from evening list: ${a.name}`, addMedicine: a => `Added medicine: ${a.name} ${a.strength}`, removeMedicine: a => `Removed medicine: ${a.name} ${a.strength}`, addItem: a => `Added to ${a.list}: ${a.name}`, removeItem: a => `Removed from ${a.list}: ${a.name}`};
 
   /* The running sleep timer: started here, or in the main app before you went offline */
   const asleep = o => o.asleep || (o.setup.asleep && o.setup.asleep.id !== o.dropped && !o.log.some(e => e.fn === 'saveSleep' && e.arg.id === o.setup.asleep.id) ? o.setup.asleep : null);
@@ -57,6 +59,7 @@ window.OFFLINE = (() => {
 
   function state() {
     const o = load(), s = o.setup, of = fn => o.log.filter(e => e.fn === fn).map(e => e.arg), now = Date.now();
+    const off = (kind, key) => (s.dismissed || []).includes(kind + ':' + key) || o.log.some(e => e.fn === 'dismiss' && e.arg.kind === kind && e.arg.key === key);
     const doses = of('saveDoses'), checked = of('saveCheck').map(c => c.group), tri = d => d.items.filter(m => m.type === 'Triptan').reduce((n, m) => n + m.number, 0);
     const triptans = s.triptans.concat(doses.filter(tri).map(d => [d.time, tri(d)])).filter(t => t[0] <= now);
     const month = today().slice(0, 7), count = (old, list) => new Set(old.concat(list.map(d => ymd(d.time))).filter(d => d.slice(0, 7) === month)).size;
@@ -68,10 +71,11 @@ window.OFFLINE = (() => {
       const d = ymd(Date.now() - 4 * H - n * 24 * H), was = (s.past || []).find(p => p.day === d) || {}, from = new Date(d + 'T20:00').getTime();
       const p = {day: d, eveningTaken: eve.filter(e => e.date === d).pop() || was.eveningTaken || null, eveningBefore: eve.filter(e => e.date < d).pop() || was.eveningBefore || null, checkin: ins.filter(c => c.date === d).pop() || was.checkin || null,
         headacheToday: heads.some(h => h.pain > 0 && ymd(h.time - 4 * H) === d) || !!was.headacheToday, headacheRecent: heads.some(h => h.pain > 0 && from + 8 * H > h.time && from + 8 * H - h.time < 60 * H) || !!was.headacheRecent};
-      return {...p, open: !!s.at && now < from + 36 * H && !(p.eveningTaken && p.checkin)};
+      return {...p, open: !!s.at && now < from + 36 * H && !(p.eveningTaken && p.checkin) && !off('evening', d)};
     });
+    const doneTonight = eve.some(e => e.date === today()) && ins.some(c => c.date === today());
     return JSON.stringify({
-      past, medicines: s.medicines, evening: s.evening, triptanNote: s.triptanNote || '', setupAt: s.at,
+      past, tonight: !!s.at && now >= new Date(today() + 'T20:00').getTime() && !doneTonight && !off('evening', today()), medicines: s.medicines, evening: s.evening, triptanNote: s.triptanNote || '', setupAt: s.at,
       medicineDays: count(s.medicineDates, doses.filter(d => d.items.some(m => m.type !== 'Not pain relief'))), triptanDays: count(s.triptanDates, doses.filter(tri)),
       lastTriptan: triptans.length ? Math.max(...triptans.map(t => t[0])) : null, triptans24: triptans.filter(t => now - t[0] < 24 * H).reduce((n, t) => n + t[1], 0),
       eveningTaken: eve.filter(e => e.date === today()).pop() || null, eveningBefore: eve.filter(e => e.date < today()).pop() || null,
@@ -79,7 +83,7 @@ window.OFFLINE = (() => {
       appUrl: /^https:\/\/script\.google\.com\/[\w./-]+\/exec$/.test(s.app || '') ? s.app : '', headacheToday: heads.some(h => h.pain > 0 && ymd(h.time - 4 * H) === today()),
       last: heads[0] || s.last || null, items: s.items || [], recent: heads.slice(0, 15), sleep: slept && now - slept.end < 48 * H ? slept : null, asleep: asleep(o), impact: impact(o),
       headacheRecent: heads.some(h => h.pain > 0 && now - h.time < 60 * H) || now - (s.last && s.last.time || 0) < 60 * H,
-      checks: (s.checks || []).concat(doses.filter(d => d.reason === 'Headache').map(d => ({group: d.group, time: d.time, names: d.items.map(m => m.name)}))).filter(c => !checked.includes(c.group) && now - c.time < 36 * H && now >= c.time).sort((a, b) => b.time - a.time),
+      checks: (s.checks || []).concat(doses.filter(d => d.reason === 'Headache').map(d => ({group: d.group, time: d.time, names: d.items.map(m => m.name)}))).filter(c => !checked.includes(c.group) && !off('check', c.group) && now - c.time < 36 * H && now >= c.time).sort((a, b) => b.time - a.time),
       waiting: o.log.length, auto: o.auto !== false, entries: o.log.slice().sort((a, b) => b.at - a.at).map(e => ({n: e.n, text: NAMES[e.fn](e.arg), when: new Date(e.arg.time || e.arg.end || e.at).toLocaleString('en-NZ', {weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'})}))
     });
   }
@@ -100,6 +104,7 @@ window.OFFLINE = (() => {
     if (fn === 'undo' && a === 'sleepOn') { if (o.asleep && o.asleep.id === b) o.asleep = null; else o.dropped = b; store(o); return 'ok'; }
     if (fn === 'undo' && a === 'sleepOff') { const e = o.log.find(x => x.arg.id === b); if (e && !asleep(o)) o.asleep = {id: b, start: e.arg.start}; o.log = o.log.filter(x => x !== e); store(o); return 'ok'; }
     if (fn === 'saveSleep') { if (o.log.some(e => e.fn === fn && e.arg.id !== a.id && a.start < e.arg.end && a.end > e.arg.start)) return 'overlap'; if (o.asleep && o.asleep.id === a.id) o.asleep = null; }
+    if (fn === 'undo' && a === 'dismiss') { o.log = o.log.filter(e => !(e.fn === 'dismiss' && e.arg.kind + ':' + e.arg.key === b)); store(o); return 'ok'; }
     if (fn === 'undo') { o.log = o.log.filter(e => e.arg.id !== b && e.arg.group !== b); store(o); return 'ok'; }
     if (fn === 'addWeather') { const e = o.log.find(x => x.fn === 'saveHeadache' && x.arg.id === a); if (e && typeof b === 'number') { e.loc = [b, c]; store(o); } return 'ok'; }
     if (fn === 'editHeadache') { const e = o.log.find(x => x.fn === 'saveHeadache' && x.arg.id === a.id); if (!e) return 'none'; Object.assign(e.arg, a); e.edited = Date.now(); store(o); return 'ok'; }
@@ -111,7 +116,7 @@ window.OFFLINE = (() => {
     if (fn === 'removeItem') s.items = s.items.filter(i => i.list !== a.list || i.name !== a.name);
     if (fn === 'addEvening') o.setup.evening.push(a);
     if (fn === 'removeEvening') { a = {name: a}; o.setup.evening = o.setup.evening.filter(m => m.name !== a.name); }
-    const key = e => e.fn === fn && ((a.id && e.arg.id === a.id) || (a.group && e.arg.group === a.group) || (/saveCheckin|saveEvening|saveImpact/.test(fn) && e.arg.date === a.date));
+    const key = e => e.fn === fn && ((fn === 'dismiss' && e.arg.kind === a.kind && e.arg.key === a.key) || (a.id && e.arg.id === a.id) || (a.group && e.arg.group === a.group) || (/saveCheckin|saveEvening|saveImpact/.test(fn) && e.arg.date === a.date));
     o.log = o.log.filter(e => !key(e));
     o.log.push({n: o.next++, fn, arg: a, at: Date.now()}); store(o); return 'ok';
   }
